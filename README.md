@@ -55,6 +55,8 @@ Alternativ die Berechtigung von Hand erteilen (`adb shell pm grant dev.welles.we
 
 Release-Builds werden mit `WT_KEYSTORE_FILE`, `WT_KEYSTORE_PASSWORD`, `WT_KEY_ALIAS`, `WT_KEY_PASSWORD` signiert; `versionCode`/`versionName` kommen als Gradle-Properties (`-PversionCode=… -PversionName=…`).
 
+Benachrichtigungen (Einstellungen › Benachrichtigungen, nur auf dem Gerät gespeichert): die morgendliche Erinnerung ans Wiegen mit Eingabe direkt in der Benachrichtigung und die dauerhafte Anzeige „Kalorien heute“. Die Erinnerung braucht keine Berechtigung für exakte Wecker; sie kommt höchstens etwa anderthalb Minuten nach der eingestellten Zeit (`android/…/notify/NotificationLogic.kt`).
+
 ## Betrieb
 
 Jeder Commit auf `main` ist ein Release: CI testet, baut das Image `ghcr.io/welles/weight-tracker:sha-<commit>` und bittet `welles/nixos-config`, den Stack `weight_tracker` darauf umzustellen. Der Server läuft hinter dem Cloudflare Tunnel; Cloudflare Access ist der einzige Login (Browser: Google, App: Service-Token des Geräts). Der Server prüft das Access-JWT zusätzlich selbst.

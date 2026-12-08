@@ -1,6 +1,9 @@
 package dev.welles.weighttracker.settings
 
 import android.util.Log
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,13 +15,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +42,7 @@ import dev.welles.weighttracker.AppContainer
 import dev.welles.weighttracker.BuildConfig
 import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.Settings
+import dev.welles.weighttracker.notify.NotificationPrefs
 import dev.welles.weighttracker.ui.BaseViewModel
 import dev.welles.weighttracker.ui.ConfirmDialog
 import dev.welles.weighttracker.ui.Load
@@ -45,11 +54,15 @@ import dev.welles.weighttracker.ui.parseWhole
 import dev.welles.weighttracker.update.UpdateBanner
 import dev.welles.weighttracker.update.UpdateState
 import java.io.IOException
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -70,6 +83,11 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
     val config = container.config
     val meta = container.meta
     val updater = container.updater
+    private val notifications = container.notifications
+
+    /** Null until read, so that the switches do not flicker from off to on. */
+    val notificationPrefs: StateFlow<NotificationPrefs?> =
+        notifications.prefs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The fields as last read from the server: a field that still shows them has not been edited since. */
     private var shownGoal = ""
@@ -152,6 +170,103 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
             }
         }
     }
+
+    fun notificationsPermitted() = notifications.permitted()
+
+    // In the app's scope: the alarm is set even when the screen is left at once.
+    fun setReminder(enabled: Boolean) {
+        container.scope.launch { notifications.setReminder(enabled) }
+    }
+
+    fun setReminderTime(time: LocalTime) {
+        container.scope.launch { notifications.setReminderTime(time) }
+    }
+
+    fun setCalories(enabled: Boolean) {
+        container.scope.launch { notifications.setCalories(enabled) }
+    }
+
+    fun notificationsDenied() =
+        message("Ohne die Erlaubnis für Benachrichtigungen geht das nicht. Sie lässt sich in den Android-Einstellungen der App erteilen.")
+}
+
+private enum class NotificationFeature { Reminder, Calories }
+
+private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+/** The morning reminder and the persistent calories; switching one on asks for the permission to notify. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotificationsCard(vm: SettingsViewModel) {
+    val prefs by vm.notificationPrefs.collectAsStateWithLifecycle()
+    var asking by rememberSaveable { mutableStateOf<NotificationFeature?>(null) }
+    var pickTime by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        when {
+            !granted -> vm.notificationsDenied()
+            asking == NotificationFeature.Reminder -> vm.setReminder(true)
+            asking == NotificationFeature.Calories -> vm.setCalories(true)
+        }
+        asking = null
+    }
+
+    fun enable(feature: NotificationFeature) {
+        if (vm.notificationsPermitted()) {
+            if (feature == NotificationFeature.Reminder) vm.setReminder(true) else vm.setCalories(true)
+        } else {
+            asking = feature
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    SectionCard {
+        Text("Benachrichtigungen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+        val p = prefs ?: return@SectionCard
+        SwitchRow(
+            "Morgendliche Erinnerung",
+            "Erinnert ans Wiegen, wenn für heute noch kein Gewicht eingetragen ist. Das Gewicht lässt sich direkt in der Benachrichtigung eintragen.",
+            p.reminder,
+        ) { if (it) enable(NotificationFeature.Reminder) else vm.setReminder(false) }
+        if (p.reminder) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Uhrzeit", Modifier.weight(1f))
+                TextButton(onClick = { pickTime = true }) { Text(p.reminderTime.format(timeFormat)) }
+            }
+        }
+        SwitchRow(
+            "Kalorien heute",
+            "Zeigt dauerhaft die Kalorien des Tages und was noch zum Ziel bleibt.",
+            p.calories,
+            Modifier.padding(top = 12.dp),
+        ) { if (it) enable(NotificationFeature.Calories) else vm.setCalories(false) }
+
+        if (pickTime) {
+            val state = rememberTimePickerState(p.reminderTime.hour, p.reminderTime.minute, is24Hour = true)
+            AlertDialog(
+                onDismissRequest = { pickTime = false },
+                title = { Text("Uhrzeit der Erinnerung") },
+                text = { TimePicker(state) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.setReminderTime(LocalTime.of(state.hour, state.minute))
+                        pickTime = false
+                    }) { Text("OK") }
+                },
+                dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Abbrechen") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, text: String, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked, onChange)
+    }
 }
 
 /** Goals, the connection and the app's version with its update. */
@@ -180,8 +295,7 @@ fun SettingsScreen(vm: SettingsViewModel, onResetup: () -> Unit) {
             }
         }
 
-        // HOOK(notifications): a "Benachrichtigungen" card goes here: the morning weight reminder (on/off, time) with
-        // direct entry from the notification, and the persistent "today's calories vs goal" notification (on/off).
+        NotificationsCard(vm)
 
         SectionCard {
             Text("Verbindung", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
