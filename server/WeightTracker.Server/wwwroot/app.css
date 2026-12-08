@@ -31,3 +31,38 @@ html, body { margin: 0; }
 .wt-reconnect.components-reconnect-retrying .wt-reconnect-retrying,
 .wt-reconnect.components-reconnect-failed .wt-reconnect-failed { display: inline; }
 .wt-reconnect button { background: none; border: 0; color: inherit; font-weight: 600; cursor: pointer; }
+
+.wt-good { color: var(--mud-palette-success); }
+.wt-bad { color: var(--mud-palette-error); }
+
+.wt-entry-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.wt-entry-date { flex: 2 1 200px; }
+.wt-entry-kg { flex: 1 1 120px; }
+
+.wt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.wt-kpi {
+    display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px;
+    background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-lines-default);
+}
+.wt-kpi-label { font-size: 0.75rem; color: var(--mud-palette-text-secondary); }
+.wt-kpi-value { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wt-kpi-value.wt-kpi-small { font-size: 1rem; }
+.wt-kpi-sub { font-size: 0.75rem; color: var(--mud-palette-text-secondary); }
+
+.wt-chart { width: 100%; height: auto; display: block; }
+.wt-chart-empty { padding: 32px 0; text-align: center; }
+.wt-chart-grid { stroke: var(--mud-palette-lines-default); stroke-width: 1; }
+.wt-chart-label { fill: var(--mud-palette-text-secondary); font-size: 11px; }
+.wt-chart-dot { fill: color-mix(in srgb, var(--mud-palette-primary) 45%, transparent); }
+.wt-chart-trend { fill: none; stroke: var(--mud-palette-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.wt-chart-target { stroke: var(--mud-palette-secondary); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.wt-chart-target-label { fill: var(--mud-palette-secondary); }
+
+.wt-list { padding: 4px 0; }
+.wt-list-row {
+    display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 10px 16px;
+    background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.wt-list-row:hover { background: var(--mud-palette-action-default-hover); }
+.wt-list-row + .wt-list-row { border-top: 1px solid var(--mud-palette-lines-default); }
+.wt-list-value { font-variant-numeric: tabular-nums; font-weight: 500; }

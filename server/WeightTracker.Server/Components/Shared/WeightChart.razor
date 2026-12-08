@@ -1,0 +1,77 @@
+@* Line chart of the weights: the 7-day trend as a line, the single days as dots, the target as a dashed line. *@
+
+@if (Points.Count == 0)
+{
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="wt-chart-empty">Keine Einträge in diesem Zeitraum.</MudText>
+}
+else
+{
+    <svg class="wt-chart" viewBox="@ViewBox" role="img" aria-label="Gewichtsverlauf">
+        @foreach (var tick in _ticks)
+        {
+            <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(Y(tick))" y2="@F(Y(tick))" class="wt-chart-grid" />
+            @Label(Left - 6, Y(tick) + 4, "end", "wt-chart-label", $"{tick}")
+        }
+        @if (Target is { } target)
+        {
+            <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(Y(target))" y2="@F(Y(target))" class="wt-chart-target" />
+            @Label(Width - Right, Y(target) - 5, "end", "wt-chart-label wt-chart-target-label", $"Ziel {target} kg")
+        }
+        @foreach (var p in Points)
+        {
+            <circle cx="@F(X(p.Date))" cy="@F(Y(p.Kg))" r="3" class="wt-chart-dot"><title>@Format.Day(p.Date): @p.Kg kg</title></circle>
+        }
+        @if (Points.Count > 1)
+        {
+            <path d="@TrendPath" class="wt-chart-trend" />
+        }
+        @Label(Left, Height - 4, "start", "wt-chart-label", $"{Format.Short(_from)}")
+        @Label(Width - Right, Height - 4, "end", "wt-chart-label", $"{Format.Short(_to)}")
+    </svg>
+}
+
+@code {
+    private const double Width = 640, Height = 240, Left = 40, Right = 8, Top = 12, Bottom = 24;
+
+    [Parameter, EditorRequired] public IReadOnlyList<WeightPointDto> Points { get; set; } = [];
+
+    [Parameter] public int? Target { get; set; }
+
+    /// <summary>The range shown; the points' own range if not set.</summary>
+    [Parameter] public DateOnly? From { get; set; }
+
+    [Parameter] public DateOnly? To { get; set; }
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>An SVG text (Razor reserves &lt;text&gt; in code blocks).</summary>
+    private static MarkupString Label(double x, double y, string anchor, string cls, string content) =>
+        new($"<text x=\"{F(x)}\" y=\"{F(y)}\" text-anchor=\"{anchor}\" class=\"{cls}\">{System.Net.WebUtility.HtmlEncode(content)}</text>");
+
+    private static string ViewBox => $"0 0 {F(Width)} {F(Height)}";
+
+    private DateOnly _from, _to;
+    private double _min, _max;
+    private List<int> _ticks = [];
+
+    protected override void OnParametersSet()
+    {
+        if (Points.Count == 0) return;
+        _from = From ?? Points[0].Date;
+        _to = To ?? Points[^1].Date;
+        if (_to <= _from) _to = _from.AddDays(1);
+        var values = Points.Select(p => (double)p.Kg).Concat(Target is { } t ? [t] : []).ToList();
+        _min = Math.Floor(values.Min()) - 1;
+        _max = Math.Ceiling(values.Max()) + 1;
+        var step = Math.Max(1, (int)Math.Ceiling((_max - _min) / 4));
+        _ticks = [];
+        for (var v = (int)Math.Ceiling(_min / step) * step; v <= _max; v += step) _ticks.Add(v);
+    }
+
+    private double X(DateOnly d) => Left + (d.DayNumber - _from.DayNumber) * (Width - Left - Right) / (_to.DayNumber - _from.DayNumber);
+
+    private double Y(double kg) => Top + (_max - kg) * (Height - Top - Bottom) / (_max - _min);
+
+    private string TrendPath => string.Join(" ", Points.Select((p, i) =>
+        FormattableString.Invariant($"{(i == 0 ? "M" : "L")}{X(p.Date):0.#},{Y(p.Trend):0.#}")));
+}

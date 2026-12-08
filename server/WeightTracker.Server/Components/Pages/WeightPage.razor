@@ -1,0 +1,191 @@
+@page "/weight"
+@implements IDisposable
+@inject WeightService Weights
+@inject SettingsService Settings
+@inject ChangeNotifier Changes
+@inject Clock Clock
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<PageTitle>Gewicht · Weight Tracker</PageTitle>
+
+<MudText Typo="Typo.h6" HtmlTag="h1" Class="mb-4">Gewicht</MudText>
+
+<MudPaper Class="wt-card" Elevation="0">
+    <div class="wt-entry-row">
+        <MudDatePicker Label="Tag" Date="@_entryDate.ToDateTime(TimeOnly.MinValue)" DateChanged="OnEntryDateChanged"
+                       MaxDate="@Clock.Today.ToDateTime(TimeOnly.MinValue)" Culture="Format.German" DateFormat="ddd, dd.MM.yyyy"
+                       Variant="Variant.Outlined" Class="wt-entry-date" />
+        <MudNumericField T="int?" @bind-Value="_entryKg" Label="Gewicht" Adornment="Adornment.End" AdornmentText="kg"
+                         Min="WeightTracker.Server.Data.Limits.MinKg" Max="WeightTracker.Server.Data.Limits.MaxKg"
+                         Variant="Variant.Outlined" Class="wt-entry-kg" OnKeyUp="OnKeyUpAsync" />
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_entryKg is null || _busy)">Speichern</MudButton>
+        @if (_existing is not null)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="DeleteAsync" Disabled="_busy">Löschen</MudButton>
+        }
+    </div>
+</MudPaper>
+
+<MudChipSet T="int" SelectedValue="_days" SelectedValueChanged="OnRangeChanged" SelectionMode="SelectionMode.SingleSelection"
+            CheckMark="false" Variant="Variant.Outlined" Color="Color.Primary" Class="mb-3">
+    @foreach (var (days, label) in Ranges)
+    {
+        <MudChip T="int" Value="days" Text="@label" />
+    }
+</MudChipSet>
+
+@if (_stats is { } s)
+{
+    <div class="wt-kpis">
+        <div class="wt-kpi">
+            <span class="wt-kpi-label">Aktuell</span>
+            <span class="wt-kpi-value">@(s.Latest is { } l ? $"{l.Kg} kg" : "–")</span>
+            @if (s.Latest is { } latest)
+            {
+                <span class="wt-kpi-sub">@Format.Day(latest.Date)</span>
+            }
+        </div>
+        <div class="wt-kpi">
+            <span class="wt-kpi-label">7 Tage</span>
+            <span class="wt-kpi-value @DeltaClass(s.ChangeWeek)">@(s.ChangeWeek is { } w ? Format.Delta(w) : "–")</span>
+        </div>
+        <div class="wt-kpi">
+            <span class="wt-kpi-label">30 Tage</span>
+            <span class="wt-kpi-value @DeltaClass(s.ChangeMonth)">@(s.ChangeMonth is { } m ? Format.Delta(m) : "–")</span>
+        </div>
+        <div class="wt-kpi">
+            <span class="wt-kpi-label">Ziel</span>
+            <span class="wt-kpi-value">@(s.TargetKg is { } t ? $"{t} kg" : "–")</span>
+            @if (s.ToTarget is { } toTarget)
+            {
+                <span class="wt-kpi-sub">@(toTarget == 0 ? "erreicht" : toTarget > 0 ? $"noch {toTarget} kg" : $"{-toTarget} kg darunter")</span>
+            }
+            else if (s.TargetKg is null)
+            {
+                <MudLink Href="/settings" Typo="Typo.caption">festlegen</MudLink>
+            }
+        </div>
+        <div class="wt-kpi">
+            <span class="wt-kpi-label">Min · Ø · Max</span>
+            <span class="wt-kpi-value wt-kpi-small">
+                @(s.Min is { } min ? $"{min} · {Format.Number(s.Average!.Value, 1)} · {s.Max}" : "–")
+            </span>
+        </div>
+    </div>
+
+    <MudPaper Class="wt-card" Elevation="0">
+        <WeightChart Points="s.Points" Target="s.TargetKg" From="@(_days > 0 ? s.From : null)" To="@(_days > 0 ? s.To : null)" />
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Linie: Mittel der letzten 7 Tage · Punkte: einzelne Tage</MudText>
+    </MudPaper>
+
+    @if (s.Points.Count > 0)
+    {
+        <MudPaper Class="wt-card wt-list" Elevation="0">
+            @foreach (var p in s.Points.Reverse())
+            {
+                <button type="button" class="wt-list-row" @onclick="() => Edit(p)">
+                    <span>@Format.Day(p.Date)</span>
+                    <span class="wt-list-value">@p.Kg kg</span>
+                </button>
+            }
+        </MudPaper>
+    }
+}
+
+@code {
+    private static readonly (int Days, string Label)[] Ranges = [(30, "30 Tage"), (90, "90 Tage"), (365, "1 Jahr"), (0, "Alles")];
+
+    private int _days = 30;
+    private WeightStatsDto? _stats;
+    private DateOnly _entryDate;
+    private int? _entryKg;
+    private WeightDto? _existing;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _entryDate = Clock.Today;
+        Changes.Changed += OnChanged;
+        await LoadEntryAsync();
+        await LoadStatsAsync();
+    }
+
+    private async Task LoadStatsAsync() => _stats = await Weights.StatsAsync(_days, Clock.Today, (await Settings.GetAsync()).TargetWeightKg);
+
+    private async Task LoadEntryAsync()
+    {
+        _existing = await Weights.GetAsync(_entryDate);
+        _entryKg = _existing?.Kg ?? _entryKg;
+    }
+
+    private async Task OnEntryDateChanged(DateTime? date)
+    {
+        if (date is null) return;
+        _entryDate = DateOnly.FromDateTime(date.Value);
+        _entryKg = null;
+        await LoadEntryAsync();
+    }
+
+    private async Task OnRangeChanged(int days)
+    {
+        _days = days;
+        await LoadStatsAsync();
+    }
+
+    private async Task OnKeyUpAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && _entryKg is not null) await SaveAsync();
+    }
+
+    private void Edit(WeightPointDto p)
+    {
+        _entryDate = p.Date;
+        _entryKg = p.Kg;
+        _existing = new WeightDto(p.Date, p.Kg);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_entryKg is not { } kg) return;
+        _busy = true;
+        try
+        {
+            _existing = await Weights.SetAsync(_entryDate, kg);
+            Snackbar.Add($"{kg} kg für {Format.Day(_entryDate)} gespeichert", Severity.Success);
+        }
+        catch (ValidationException e)
+        {
+            Snackbar.Add(e.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Gewicht löschen?", $"Das Gewicht vom {Format.Day(_entryDate)} wird gelöscht.",
+            yesText: "Löschen", cancelText: "Abbrechen");
+        if (confirmed != true) return;
+        await Weights.DeleteAsync(_entryDate);
+        _existing = null;
+        _entryKg = null;
+    }
+
+    /// <summary>Towards the target is good, away from it bad; without a target the change is neutral.</summary>
+    private string DeltaClass(int? delta) =>
+        delta is not { } d || d == 0 || _stats?.ToTarget is not { } toTarget || toTarget == 0 ? ""
+        : (d < 0) == (toTarget > 0) ? "wt-good" : "wt-bad";
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        await LoadStatsAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Changes.Changed -= OnChanged;
+}
