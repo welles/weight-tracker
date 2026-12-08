@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="WeightTracker.Server/WeightTracker.Server.csproj" />
+  <Project Path="WeightTracker.Tests/WeightTracker.Tests.csproj" />
+</Solution>
