@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.AppContainer
@@ -43,6 +44,7 @@ import dev.welles.weighttracker.ui.parseWhole
 import dev.welles.weighttracker.update.UpdateBanner
 import dev.welles.weighttracker.update.UpdateState
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,23 +69,46 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
     val meta = container.meta
     val updater = container.updater
 
-    init {
-        load()
-    }
+    /** The fields as last read from the server: a field that still shows them has not been edited since. */
+    private var shownGoal = ""
+    private var shownTarget = ""
+    private var loadJob: Job? = null
 
-    fun load() {
-        _ui.update { it.copy(settings = Load.Loading) }
-        viewModelScope.launch {
+    // The first load comes from the screen's resume (refresh).
+
+    /** Back to the screen: the goals may have changed in the web app meanwhile. */
+    fun refresh() = load(silent = true)
+
+    /** [silent]: keep showing the goals while they are read again (an error only as a message). */
+    fun load(silent: Boolean = false) {
+        val loaded = _ui.value.settings is Load.Loaded
+        if (!silent || !loaded) _ui.update { it.copy(settings = Load.Loading) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
-                val s = api.settings()
-                _ui.update { it.copy(settings = Load.Loaded(s), goal = s.dailyCalorieGoal.toString(), target = s.targetWeightKg?.toString().orEmpty()) }
+                show(api.settings())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                _ui.update { it.copy(settings = Load.Failed(e.message ?: "Fehler")) }
+                if (silent && loaded) message(e.message ?: "Fehler") else _ui.update { it.copy(settings = Load.Failed(e.message ?: "Fehler")) }
             }
             if (container.meta.value == null) container.refreshMeta()
         }
+    }
+
+    /** Takes the server's goals; a field the user is editing keeps what they typed. */
+    private fun show(settings: Settings) {
+        val goal = settings.dailyCalorieGoal.toString()
+        val target = settings.targetWeightKg?.toString().orEmpty()
+        _ui.update {
+            it.copy(
+                settings = Load.Loaded(settings),
+                goal = if (it.goal == shownGoal) goal else it.goal,
+                target = if (it.target == shownTarget) target else it.target,
+            )
+        }
+        shownGoal = goal
+        shownTarget = target
     }
 
     fun setGoal(text: String) = _ui.update { it.copy(goal = text) }
@@ -94,8 +119,7 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
         val goal = parseWhole(s.goal) ?: return message("Bitte ein Tageskalorienziel eingeben.")
         val target = if (s.target.isBlank()) null else parseWhole(s.target) ?: return
         write({ busy -> _ui.update { it.copy(saving = busy) } }, {
-            val saved = api.saveSettings(Settings(goal, target))
-            _ui.update { it.copy(settings = Load.Loaded(saved)) }
+            show(api.saveSettings(Settings(goal, target)))
             message("Gespeichert")
         })
     }
@@ -127,12 +151,16 @@ fun SettingsScreen(vm: SettingsViewModel, onResetup: () -> Unit) {
     val meta by vm.meta.collectAsStateWithLifecycle()
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
     Messages(vm)
+    LifecycleResumeEffect(vm) {
+        vm.refresh()
+        onPauseOrDispose {}
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Einstellungen", style = MaterialTheme.typography.titleLarge)
         SectionCard {
             Text("Ziele", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-            LoadContent(ui.settings, onRetry = vm::load) {
+            LoadContent(ui.settings, onRetry = { vm.load() }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     WholeNumberField(ui.goal, vm::setGoal, "Tageskalorienziel", "kcal", Modifier.fillMaxWidth())
                     WholeNumberField(ui.target, vm::setTarget, "Zielgewicht (optional)", "kg", Modifier.fillMaxWidth(), onDone = vm::save)
