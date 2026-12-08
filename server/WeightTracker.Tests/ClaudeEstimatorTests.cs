@@ -1,0 +1,114 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using WeightTracker.Server.Ai;
+
+namespace WeightTracker.Tests;
+
+/// <summary>The estimator against canned Claude API responses; no real request is made.</summary>
+public sealed class ClaudeEstimatorTests
+{
+    private const string Answer =
+        """{"questions":["Wie groß?"],"title":"Pizza","calories":800,"health_score":2,"health_reason":"Fett.","basis":"1 Pizza"}""";
+
+    private sealed class CannedHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
+            return respond(request);
+        }
+    }
+
+    private static HttpResponseMessage Message(string stopReason, params object[] content) => Json(HttpStatusCode.OK, new
+    {
+        id = "msg_1", type = "message", role = "assistant", model = "claude-opus-5-5", content,
+        stop_reason = stopReason, stop_sequence = (string?)null,
+        usage = new { input_tokens = 10, output_tokens = 20 },
+    });
+
+    private static HttpResponseMessage Json(HttpStatusCode status, object body) =>
+        new(status) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+
+    private static object Text(string text) => new { type = "text", text };
+
+    private static (ClaudeEstimator, CannedHandler) Create(Func<HttpRequestMessage, HttpResponseMessage> respond, int maxPerHour = 60)
+    {
+        var handler = new CannedHandler(respond);
+        var estimator = new ClaudeEstimator(
+            Options.Create(new AiOptions { ApiKey = "test-key", MaxPerHour = maxPerHour }), NullLogger<ClaudeEstimator>.Instance,
+            new FakeTimeProvider(DateTimeOffset.Parse("2026-06-15T10:00:00Z")), new HttpClient(handler));
+        return (estimator, handler);
+    }
+
+    [Fact]
+    public async Task The_request_asks_for_search_fallbacks_and_structured_output()
+    {
+        var (estimator, handler) = Create(_ => Message("end_turn", Text(Answer)));
+        var estimate = await estimator.EstimateAsync(new EstimateRequest("Pizza"));
+        Assert.Equal("Pizza", estimate.Title);
+
+        var body = JsonDocument.Parse(handler.Bodies.Single()).RootElement;
+        Assert.Equal("claude-opus-5-5", body.GetProperty("model").GetString());
+        Assert.Equal("default", body.GetProperty("fallbacks").GetString());
+        Assert.Equal("web_search_20260209", body.GetProperty("tools")[0].GetProperty("type").GetString());
+        Assert.Equal("json_schema", body.GetProperty("output_config").GetProperty("format").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task The_answer_is_the_text_after_the_last_search_even_when_split()
+    {
+        var (estimator, _) = Create(_ => Message("end_turn",
+            Text("Ich suche kurz."),
+            new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "pizza kcal" } },
+            new { type = "web_search_tool_result", tool_use_id = "srvtoolu_1", content = Array.Empty<object>() },
+            Text(Answer[..40]), Text(Answer[40..])));
+        Assert.Equal(800, (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Calories);
+    }
+
+    [Fact]
+    public async Task A_paused_search_is_asked_again_without_search()
+    {
+        var calls = 0;
+        var (estimator, handler) = Create(_ => ++calls == 1 ? Message("pause_turn") : Message("end_turn", Text(Answer)));
+        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
+        Assert.False(JsonDocument.Parse(handler.Bodies[1]).RootElement.TryGetProperty("tools", out _));
+    }
+
+    [Theory]
+    [InlineData("refusal", "abgelehnt")]
+    [InlineData("max_tokens", "unvollständig")]
+    public async Task Bad_stop_reasons_give_a_message(string stopReason, string message)
+    {
+        var (estimator, _) = Create(_ => Message(stopReason, Text("{")));
+        Assert.Contains(message, (await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("Pizza")))).Message);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "authentication_error", "falsch eingerichtet", 503)]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_request_error", "nicht verarbeiten", 502)]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate_limit_error", "ausgelastet", 503)]
+    public async Task Api_errors_are_translated(HttpStatusCode status, string type, string message, int statusCode)
+    {
+        var (estimator, _) = Create(_ => Json(status, new { type = "error", error = new { type, message = "x" } }));
+        var e = await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("Pizza")));
+        Assert.Contains(message, e.Message);
+        Assert.Equal(statusCode, e.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_hourly_quota_stops_a_runaway_client()
+    {
+        var (estimator, handler) = Create(_ => Message("end_turn", Text(Answer)), maxPerHour: 2);
+        await estimator.EstimateAsync(new EstimateRequest("A"));
+        await estimator.EstimateAsync(new EstimateRequest("B"));
+        var e = await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("C")));
+        Assert.Equal(503, e.StatusCode);
+        Assert.Equal(2, handler.Bodies.Count);
+    }
+}

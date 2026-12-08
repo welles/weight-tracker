@@ -47,7 +47,7 @@ public static class ApiEndpoints
             }
             catch (EstimateException e)
             {
-                return Results.Json(new ErrorDto(e.Message), statusCode: StatusCodes.Status502BadGateway);
+                return Results.Json(new ErrorDto(e.Message), statusCode: e.StatusCode);
             }
         });
 
@@ -73,11 +73,7 @@ public static class ApiEndpoints
             await weights.StatsAsync(days, to?.Value, (await settings.GetAsync(ct)).TargetWeightKg, ct));
 
         // The AI's proposal for a dish; nothing is saved until the client posts the accepted dish to /meals.
-        api.MapPost("/estimate", (EstimateRequest body, IMealEstimator ai, CancellationToken ct) =>
-        {
-            EstimateValidation.Validate(body);
-            return ai.EstimateAsync(body, ct);
-        });
+        api.MapPost("/estimate", (EstimateRequest body, IMealEstimator ai, CancellationToken ct) => ai.EstimateAsync(body, ct));
         api.MapGet("/days/{date:regex(" + DatePattern + ")}", (DateOnly date, MealService meals, CancellationToken ct) => meals.DayAsync(date, ct));
         api.MapPost("/meals", async (MealInput body, MealService meals, CancellationToken ct) =>
         {
