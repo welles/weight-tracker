@@ -46,6 +46,7 @@ class Notifications(private val context: Context, private val container: AppCont
     private val settings = NotificationSettings(context)
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val reminderLock = Mutex()
     private val caloriesLock = Mutex()
 
     val prefs: Flow<NotificationPrefs> = settings.prefs
@@ -79,10 +80,17 @@ class Notifications(private val context: Context, private val container: AppCont
         applyReminder(settings.current())
     }
 
-    /** A time set to one already passed today starts tomorrow: it is not "missed" and caught up at once. */
+    /**
+     * A time set to one already passed today starts tomorrow: it is not "missed" and caught up at once. One still to
+     * come today does come today (if the weight is still missing then), even after an earlier reminder today.
+     */
     private suspend fun skipPassedReminder(time: LocalTime) {
         val now = ZonedDateTime.now()
-        if (!now.toLocalTime().isBefore(time)) settings.setReminderHandled(now.toLocalDate())
+        if (!now.toLocalTime().isBefore(time)) {
+            settings.setReminderHandled(now.toLocalDate())
+        } else if (settings.reminderHandled() == now.toLocalDate()) {
+            settings.setReminderHandled(now.toLocalDate().minusDays(1))
+        }
     }
 
     suspend fun setCalories(enabled: Boolean) {
@@ -97,6 +105,7 @@ class Notifications(private val context: Context, private val container: AppCont
      */
     suspend fun restore() = coroutineScope {
         val prefs = settings.current()
+        dropStaleReminder()
         applyReminder(prefs)
         if (prefs.reminder && missedReminder(ZonedDateTime.now(), prefs.reminderTime, settings.reminderHandled())) {
             launch { remindIfMissing(LocalDate.now()) }
@@ -217,9 +226,15 @@ class Notifications(private val context: Context, private val container: AppCont
         }
     }
 
-    /** Reminds unless the server knows a weight of [date]; if it cannot be asked, reminds anyway. */
+    /**
+     * Reminds unless the server knows a weight of [date]; if it cannot be asked, reminds anyway. Once per day: the
+     * alarm and the catch-up after a time change may both come for the same reminder.
+     */
     private suspend fun remindIfMissing(date: LocalDate) {
-        settings.setReminderHandled(date)
+        val first = reminderLock.withLock {
+            (settings.reminderHandled() != date).also { if (it) settings.setReminderHandled(date) }
+        }
+        if (!first) return
         if (container.awaitConfig() == null) return
         val entered = withTimeoutOrNull(SERVER_TIMEOUT) {
             try {
@@ -266,6 +281,15 @@ class Notifications(private val context: Context, private val container: AppCont
     private data class Saved(val kg: Int, val existed: Boolean)
 
     /** The reminder of [date]; with an [error] it replaces the shown one quietly (also ending the reply's spinner). */
+    /** A reminder of an earlier day (its timeout runs on elapsed time, so a clock or zone change can outlast it). */
+    private fun dropStaleReminder() {
+        val today = LocalDate.now().toString()
+        manager.activeNotifications.filter { it.id == ID_REMINDER }.forEach {
+            val date = it.notification.extras.getString(EXTRA_DATE)
+            if (date != null && date != today) manager.cancel(ID_REMINDER)
+        }
+    }
+
     private fun showReminder(date: LocalDate, error: String?) {
         if (!permitted()) return manager.cancel(ID_REMINDER)
         val input = RemoteInput.Builder(KEY_WEIGHT).setLabel("Gewicht in kg").build()
@@ -289,6 +313,7 @@ class Notifications(private val context: Context, private val container: AppCont
             .setAutoCancel(true)
             .addAction(action)
             .setOnlyAlertOnce(error != null)
+            .addExtras(android.os.Bundle().apply { putString(EXTRA_DATE, date.toString()) })
             // Its question is about this day only.
             .setTimeoutAfter(Duration.between(ZonedDateTime.now(), date.plusDays(1).atStartOfDay(ZoneId.systemDefault())).toMillis().coerceAtLeast(1))
             .build()
@@ -339,12 +364,19 @@ class Notifications(private val context: Context, private val container: AppCont
     }
 
     /**
-     * The day change of the calories: no wake-up of its own, it comes when the phone wakes anyway (a sleeping screen
-     * shows nothing; refreshCalories puts the new day first, so a late or slow refresh still shows it).
+     * The day change of the calories: no wake-up of its own (a sleeping screen shows nothing), but exact, so it comes
+     * the moment the phone wakes; an inexact one may wait up to an hour, just when the phone is picked up in the
+     * morning. refreshCalories puts the new day first, so a slow server still shows it.
      */
+    @SuppressLint("MissingPermission")
     private fun scheduleMidnight() {
         val target = nextMidnight(Instant.now(), ZoneId.systemDefault()).toInstant()
-        alarms.set(AlarmManager.RTC, target.toEpochMilli(), broadcast(Alarm.Midnight.action, Alarm.Midnight.request, target))
+        val intent = broadcast(Alarm.Midnight.action, Alarm.Midnight.request, target)
+        if (alarms.canScheduleExactAlarms()) {
+            alarms.setExact(AlarmManager.RTC, target.toEpochMilli(), intent)
+        } else {
+            alarms.set(AlarmManager.RTC, target.toEpochMilli(), intent)
+        }
     }
 
     private fun cancel(alarm: Alarm) {
