@@ -26,7 +26,12 @@ public sealed record EstimateRequest(
 public sealed record EstimateDto(IReadOnlyList<string> Questions, string Title, int Calories, int HealthScore, string HealthReason, string Basis);
 
 /// <summary>The estimate failed; the message is meant for the user.</summary>
-public sealed class EstimateException(string message, Exception? inner = null) : Exception(message, inner);
+/// <param name="StatusCode">For the API: 502 when the AI failed, 503 when it is not set up or busy.</param>
+public sealed class EstimateException(string message, Exception? inner = null, int statusCode = StatusCodes.Status502BadGateway)
+    : Exception(message, inner)
+{
+    public int StatusCode { get; } = statusCode;
+}
 
 /// <summary>Estimates the calories and health of a dish.</summary>
 public interface IMealEstimator

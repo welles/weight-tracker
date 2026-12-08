@@ -22,10 +22,14 @@ public static class EstimateValidation
             throw new ValidationException("Bitte das Gericht beschreiben oder ein Foto hinzufügen.");
         if (request.Description?.Length > MaxDescriptionLength) throw new ValidationException("Die Beschreibung ist zu lang.");
         if (images.Count > MaxImages) throw new ValidationException($"Höchstens {MaxImages} Fotos.");
-        if (request.Answers?.Count > MaxQuestions || request.Answers?.Any(a => a.Question?.Length > MaxAnswerLength || a.Answer?.Length > MaxAnswerLength) == true)
+        if (images.Any(i => i is null) || request.Answers?.Any(a => a is null) == true)
+            throw new ValidationException("Ungültige Anfrage.");
+        if (request.Answers?.Count > MaxQuestions) throw new ValidationException($"Höchstens {MaxQuestions} Antworten.");
+        if (request.Answers?.Any(a => a.Question?.Length > MaxAnswerLength || a.Answer?.Length > MaxAnswerLength) == true)
             throw new ValidationException("Die Antworten sind zu lang.");
         if (request.Correction?.Length > MaxAnswerLength) throw new ValidationException("Die Korrektur ist zu lang.");
-        if (request.Previous is { } p && (p.Title?.Length > 500 || p.Basis?.Length > 4000 || p.HealthReason?.Length > 4000))
+        if (request.Previous is { } p && (p.Title?.Length > 500 || p.Basis?.Length > 4000 || p.HealthReason?.Length > 4000
+                                          || p.Questions?.Count > MaxQuestions || p.Questions?.Any(q => q?.Length > MaxAnswerLength) == true))
             throw new ValidationException("Ungültiger vorheriger Vorschlag.");
 
         return images.Select(image =>
@@ -41,7 +45,8 @@ public static class EstimateValidation
             }
             if (bytes.Length > MaxImageBytes) throw new ValidationException("Ein Foto ist zu groß (höchstens 5 MB).");
             var type = MediaType(bytes) ?? throw new ValidationException("Fotos müssen JPEG, PNG, WebP oder GIF sein.");
-            return new CheckedImage(image.Data!, type);
+            // Re-encoded: the API wants base64 without the whitespace Convert tolerates.
+            return new CheckedImage(Convert.ToBase64String(bytes), type);
         }).ToList();
     }
 

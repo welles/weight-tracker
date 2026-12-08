@@ -28,7 +28,9 @@ builder.Services.AddSingleton<MealService>();
 // The web app is German, also for MudBlazor's own messages ("Not a valid number").
 builder.Services.AddTransient<MudBlazor.MudLocalizer, WeightTracker.Server.Components.GermanMudLocalizer>();
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.Section));
-builder.Services.AddSingleton<IMealEstimator, ClaudeEstimator>();
+builder.Services.AddSingleton<IMealEstimator>(sp => new ClaudeEstimator(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>(), sp.GetRequiredService<ILogger<ClaudeEstimator>>(),
+    sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<AndroidApp>();
 builder.Services.AddCloudflareAccess(builder.Configuration);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);

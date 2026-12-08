@@ -35,6 +35,7 @@ public sealed class EstimateTests : IAsyncLifetime
 
         public Task<EstimateDto> EstimateAsync(EstimateRequest request, CancellationToken ct = default)
         {
+            EstimateValidation.Validate(request);
             Requests.Add(request);
             return Fail is { } e ? Task.FromException<EstimateDto>(e)
                 : Task.FromResult(new EstimateDto(["Wie groß war die Portion?"], "Pizza Margherita", 850, 2, "Viel Weißmehl.", "Eine ganze Pizza"));
@@ -73,6 +74,9 @@ public sealed class EstimateTests : IAsyncLifetime
         new EstimateRequest("Pizza", [new EstimateImage(Convert.ToBase64String(new byte[5 * 1024 * 1024 + 1]))]),
         new EstimateRequest("Pizza", Answers: [new("a", "1"), new("b", "2"), new("c", "3")]),
         new EstimateRequest("Pizza", Correction: new string('x', 501)),
+        new EstimateRequest("Pizza", [null!]),
+        new EstimateRequest("Pizza", Answers: [null!]),
+        new EstimateRequest("Pizza", Previous: new EstimateDto(["a", "b", "c"], "P", 1, 3, "", "")),
     };
 
     [Theory]
@@ -96,7 +100,18 @@ public sealed class EstimateTests : IAsyncLifetime
     {
         await using var plain = new TestServer();
         var response = await plain.CreateClient().PostAsJsonAsync("/api/v1/estimate", new EstimateRequest("Pizza"));
-        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public void Images_are_recognised_by_content_and_re_encoded()
+    {
+        var webp = Convert.ToBase64String([.. "RIFF"u8, 0, 0, 0, 0, .. "WEBP"u8, 1]);
+        var gif = Convert.ToBase64String("GIF89a"u8.ToArray());
+        var spaced = Jpeg[..4] + " \n" + Jpeg[4..];
+        var images = EstimateValidation.Validate(new EstimateRequest(null, [new(webp), new(gif), new(spaced)]));
+        Assert.Equal(["image/webp", "image/gif", "image/jpeg"], images.Select(i => i.MediaType));
+        Assert.Equal(Jpeg, images[2].Data);
     }
 }
 

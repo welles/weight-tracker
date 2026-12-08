@@ -13,7 +13,7 @@
         {
             <div class="wt-estimating">
                 <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Die KI schätzt … das kann bis zu einer Minute dauern.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Die KI schätzt … das dauert meist unter einer Minute.</MudText>
             </div>
         }
         else if (_estimate is null)
@@ -32,13 +32,15 @@
                 }
                 @if (_photos.Count < EstimateValidation.MaxImages)
                 {
-                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="AddPhotosAsync" Accept="image/*" MaximumFileCount="EstimateValidation.MaxImages">
+                    @* No MaximumFileCount: its message is English and it drops the whole pick; extra photos are skipped with a hint instead. *@
+                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="AddPhotosAsync" Accept="image/*" MaximumFileCount="20">
                         <CustomContent Context="upload">
                             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.PhotoCamera" Disabled="_loadingPhotos"
                                        OnClick="upload.OpenFilePickerAsync">
                                 @(_loadingPhotos ? "Lädt …" : "Foto")
                             </MudButton>
                         </CustomContent>
+                        <SelectedTemplate />
                     </MudFileUpload>
                 }
             </div>
@@ -72,16 +74,14 @@
                     <MudTextField @bind-Value="_answers[index]" Placeholder="Antwort" Variant="Variant.Outlined" Margin="Margin.Dense"
                                   MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-1" />
                 }
-                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-2"
-                           OnClick="RefineAsync" Disabled="@(_answers.All(string.IsNullOrWhiteSpace))">Mit Antworten neu schätzen</MudButton>
             }
-            else
-            {
-                <MudTextField @bind-Value="_correction" Label="Stimmt etwas nicht?" Placeholder="z. B. es war die doppelte Menge"
+            @* A correction is possible with and without questions, e.g. "es war die doppelte Menge". *@
+            <MudTextField @bind-Value="_correction" Label="Stimmt etwas nicht?" Placeholder="z. B. es war die doppelte Menge"
                               Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-4" />
-                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-1"
-                           OnClick="RefineAsync" Disabled="@string.IsNullOrWhiteSpace(_correction)">Neu schätzen</MudButton>
-            }
+            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-1"
+                       OnClick="RefineAsync" Disabled="@(_answers.All(string.IsNullOrWhiteSpace) && string.IsNullOrWhiteSpace(_correction))">
+                @(_estimate.Questions.Count > 0 ? "Mit Antworten neu schätzen" : "Neu schätzen")
+            </MudButton>
         }
         @if (_error is not null)
         {
@@ -113,6 +113,9 @@
     // Photos are scaled down in the browser before upload: the API reads at most about 1600 px anyway.
     private const int PhotoSize = 1568;
     private const long MaxPhotoBytes = 15 * 1024 * 1024;
+    private static readonly TimeSpan PhotoTimeout = TimeSpan.FromSeconds(20);
+    private static readonly HashSet<string> BrowserImageTypes =
+        new(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/avif"], StringComparer.OrdinalIgnoreCase);
 
     private readonly CancellationTokenSource _cts = new();
     private readonly List<Photo> _photos = [];
@@ -133,16 +136,25 @@
         _error = null;
         try
         {
-            foreach (var file in files.Take(EstimateValidation.MaxImages - _photos.Count))
+            var free = EstimateValidation.MaxImages - _photos.Count;
+            if (files.Count > free) _error = $"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.";
+            foreach (var file in files.Take(free))
             {
-                var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize);
+                // Only types the browser can draw: for others (HEIC outside Safari, PDF) scaling would never finish.
+                if (!BrowserImageTypes.Contains(file.ContentType))
+                {
+                    _error = "Dieses Bildformat wird nicht unterstützt (JPEG, PNG, WebP oder GIF).";
+                    continue;
+                }
+                // Blazor's scaling never returns for an image the browser cannot decode: give up after a while.
+                var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(PhotoTimeout, _cts.Token);
                 using var stream = new MemoryStream();
-                await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token);
+                await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(PhotoTimeout, _cts.Token);
                 var base64 = Convert.ToBase64String(stream.ToArray());
                 _photos.Add(new Photo(base64, $"data:image/jpeg;base64,{base64}"));
             }
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException or JSException)
+        catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
         {
             Log.LogInformation(e, "Photo could not be read");
             _error = "Das Foto konnte nicht gelesen werden.";
