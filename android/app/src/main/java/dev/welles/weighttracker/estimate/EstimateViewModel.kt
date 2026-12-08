@@ -176,7 +176,10 @@ class EstimateViewModel(
             try {
                 // A camera photo after the app was ended comes with the restored ones: count those first.
                 restore?.join()
-                for (uri in uris.take(MAX_PHOTOS - _ui.value.photos.size)) {
+                // The picker always allows MAX_PHOTOS: with photos there already, say what was left out (as the web app).
+                val free = MAX_PHOTOS - _ui.value.photos.size
+                if (uris.size > free) _ui.update { it.copy(error = "Höchstens $MAX_PHOTOS Fotos – die übrigen wurden weggelassen.") }
+                for (uri in uris.take(free)) {
                     val jpeg = loadScaledJpeg(context, uri)
                     val preview = preview(jpeg) ?: throw IOException("Unreadable photo")
                     val photo = Photo(savePhoto(context, jpeg), jpeg, preview)
