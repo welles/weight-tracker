@@ -161,6 +161,8 @@ class WeightTrackerApiTest {
     fun anUnreadableAnswerIsAnError() = runTest {
         server.enqueue(MockResponse(body = "<html>Bad gateway</html>"))
         assertEquals("Unerwartete Antwort des Servers.", fail { api.settings() }.message)
+        server.enqueue(MockResponse(body = """{"date":"2026-13-45","meals":[],"totalCalories":0,"goal":2000,"exceeded":false}"""))
+        assertEquals("Unerwartete Antwort des Servers.", fail { api.day(LocalDate.of(2026, 12, 8)) }.message)
         server.enqueue(MockResponse(code = 503, body = "<html>down</html>"))
         assertTrue(fail { api.settings() }.message!!.startsWith("Serverfehler (503)"))
     }
