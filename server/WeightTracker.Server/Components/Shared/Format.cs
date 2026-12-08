@@ -7,11 +7,12 @@ public static class Format
 {
     public static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
 
-    /// <summary>"Mo, 8. Dez." </summary>
-    public static string Day(DateOnly d) => d.ToString("ddd, d. MMM", German);
+    /// <summary>"Mo, 8. Dez.", with the year if it is not the current one: "Mo, 8. Dez. 2025".</summary>
+    public static string Day(DateOnly d) =>
+        d.ToString(d.Year == DateTime.Today.Year ? "ddd, d. MMM" : "ddd, d. MMM yyyy", German);
 
-    /// <summary>"8.12."</summary>
-    public static string Short(DateOnly d) => d.ToString("d.M.", German);
+    /// <summary>"8.12.", with the year "8.12.25".</summary>
+    public static string Short(DateOnly d, bool year = false) => d.ToString(year ? "d.M.yy" : "d.M.", German);
 
     /// <summary>"Montag, 8. Dezember 2026"</summary>
     public static string Long(DateOnly d) => d.ToString("dddd, d. MMMM yyyy", German);

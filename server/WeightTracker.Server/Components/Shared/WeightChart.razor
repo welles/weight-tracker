@@ -12,26 +12,30 @@ else
             <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(Y(tick))" y2="@F(Y(tick))" class="wt-chart-grid" />
             @Label(Left - 6, Y(tick) + 4, "end", "wt-chart-label", $"{tick}")
         }
-        @if (Target is { } target)
+        @if (Target is { } target && target >= _min && target <= _max)
         {
             <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(Y(target))" y2="@F(Y(target))" class="wt-chart-target" />
             @Label(Width - Right, Y(target) - 5, "end", "wt-chart-label wt-chart-target-label", $"Ziel {target} kg")
         }
         @foreach (var p in Points)
         {
-            <circle cx="@F(X(p.Date))" cy="@F(Y(p.Kg))" r="3" class="wt-chart-dot"><title>@Format.Day(p.Date): @p.Kg kg</title></circle>
+            <circle cx="@F(X(p.Date))" cy="@F(Y(p.Kg))" r="4" class="wt-chart-dot"><title>@Format.Day(p.Date): @p.Kg kg</title></circle>
         }
         @if (Points.Count > 1)
         {
             <path d="@TrendPath" class="wt-chart-trend" />
         }
-        @Label(Left, Height - 4, "start", "wt-chart-label", $"{Format.Short(_from)}")
-        @Label(Width - Right, Height - 4, "end", "wt-chart-label", $"{Format.Short(_to)}")
+        @Label(Left, Height - 4, "start", "wt-chart-label", Format.Short(_from, _years))
+        @if (_lastLabel != _from)
+        {
+            @Label(Width - Right, Height - 4, "end", "wt-chart-label", Format.Short(_lastLabel, _years))
+        }
     </svg>
 }
 
 @code {
-    private const double Width = 640, Height = 240, Left = 40, Right = 8, Top = 12, Bottom = 24;
+    // Narrow on purpose: on a phone the chart is about 340 px wide, so the labels stay readable.
+    private const double Width = 400, Height = 240, Left = 30, Right = 6, Top = 12, Bottom = 22;
 
     [Parameter, EditorRequired] public IReadOnlyList<WeightPointDto> Points { get; set; } = [];
 
@@ -50,7 +54,8 @@ else
 
     private static string ViewBox => $"0 0 {F(Width)} {F(Height)}";
 
-    private DateOnly _from, _to;
+    private DateOnly _from, _to, _lastLabel;
+    private bool _years;
     private double _min, _max;
     private List<int> _ticks = [];
 
@@ -58,9 +63,12 @@ else
     {
         if (Points.Count == 0) return;
         _from = From ?? Points[0].Date;
-        _to = To ?? Points[^1].Date;
-        if (_to <= _from) _to = _from.AddDays(1);
-        var values = Points.Select(p => (double)p.Kg).Concat(Target is { } t ? [t] : []).ToList();
+        _lastLabel = To ?? Points[^1].Date;
+        _to = _lastLabel > _from ? _lastLabel : _from.AddDays(1);
+        _years = _from.Year != _lastLabel.Year;
+        // The target only widens the axis when it is near the data; a far-away one would flatten the line.
+        var values = Points.Select(p => (double)p.Kg).ToList();
+        if (Target is { } t && t >= values.Min() - 3 && t <= values.Max() + 3) values.Add(t);
         _min = Math.Floor(values.Min()) - 1;
         _max = Math.Ceiling(values.Max()) + 1;
         var step = Math.Max(1, (int)Math.Ceiling((_max - _min) / 4));

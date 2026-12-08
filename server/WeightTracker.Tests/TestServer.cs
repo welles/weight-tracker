@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using WeightTracker.Server.Security;
@@ -16,6 +17,12 @@ public sealed class TestServer(bool cloudflareAccess = false, string? androidApp
 {
     public const string TeamDomain = "wt-test.cloudflareaccess.com";
     public const string Audience = "test-aud-tag";
+
+    /// <summary>"Today" of the server: a fixed day, so that no test depends on the real date or flakes at midnight.</summary>
+    public static readonly DateOnly Today = new(2026, 6, 15);
+
+    /// <summary>The server's clock (time zone UTC), 10:00 on <see cref="Today"/>.</summary>
+    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 6, 15, 10, 0, 0, TimeSpan.Zero));
 
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"wt-test-{Guid.NewGuid():N}.db");
 
@@ -33,6 +40,7 @@ public sealed class TestServer(bool cloudflareAccess = false, string? androidApp
         builder.ConfigureServices(s =>
         {
             s.Replace(ServiceDescriptor.Singleton<ICloudflareKeyProvider>(new StaticKeyProvider(SigningKey)));
+            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(Time));
             services?.Invoke(s);
         });
     }

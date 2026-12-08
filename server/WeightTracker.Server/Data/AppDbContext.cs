@@ -38,6 +38,10 @@ public static class Limits
 {
     public const int TitleLength = 200;
     public const int ReasonLength = 2000;
+    /// <summary>The earliest day an entry may have.</summary>
+    public static readonly DateOnly MinDate = new(2000, 1, 1);
+    /// <summary>The longest range of the statistics in days, about ten years.</summary>
+    public const int MaxRangeDays = 3660;
     public const int MinKg = 20;
     public const int MaxKg = 400;
     public const int MaxCalories = 20_000;
