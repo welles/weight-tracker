@@ -26,9 +26,37 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** The proposal with the user's edits, as JSON in the saved state. */
+@Serializable
+internal data class SavedProposal(
+    val estimate: Estimate,
+    val answers: List<String>,
+    val answered: List<QuestionAnswer>,
+    val correction: String,
+    val title: String,
+    val calories: String,
+) {
+    fun restore(ui: EstimateUi) =
+        ui.copy(estimate = estimate, answers = answers, answered = answered, correction = correction, title = title, calories = calories)
+
+    fun encode(): String = Json.encodeToString(serializer(), this)
+
+    companion object {
+        fun of(ui: EstimateUi): SavedProposal? =
+            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.calories) }
+
+        /** Null for an unreadable one (e.g. from an older version of the app). */
+        fun decode(text: String): SavedProposal? = runCatching { Json.decodeFromString(serializer(), text) }.getOrNull()
+    }
+}
 
 /** A photo ready for the upload (scaled JPEG, also in [file] for a restored estimate) with a small preview. */
 class Photo(val file: File, val jpeg: ByteArray, val preview: ImageBitmap)
@@ -78,10 +106,20 @@ class EstimateViewModel(
     private val date: LocalDate,
     private val state: SavedStateHandle,
 ) : BaseViewModel() {
-    // Android may end the app while the camera app is in front: the description and the photos (as files in the
-    // cache, see sweepPhotos) survive that in the saved state; the AI's proposal is asked for again.
-    private val _ui = MutableStateFlow(EstimateUi(description = state[DESCRIPTION] ?: ""))
+    // Android may end the app while the camera app is in front, or while the app waits in the background: the
+    // description, the photos (as files in the cache, see sweepPhotos) and the proposal with its edits survive that
+    // in the saved state.
+    private val _ui = MutableStateFlow(
+        (state.get<String>(PROPOSAL)?.let(SavedProposal::decode)?.restore(EstimateUi()) ?: EstimateUi())
+            .copy(description = state[DESCRIPTION] ?: ""),
+    )
     val ui: StateFlow<EstimateUi> = _ui.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _ui.map(SavedProposal::of).distinctUntilChanged().collect { state[PROPOSAL] = it?.encode() }
+        }
+    }
 
     private var job: Job? = null
     private val restore: Job? = state.get<List<String>>(PHOTOS)?.takeIf { it.isNotEmpty() }?.let { paths ->
@@ -230,5 +268,6 @@ class EstimateViewModel(
         const val DESCRIPTION = "description"
         const val PHOTOS = "photos"
         const val CAMERA_FILE = "cameraFile"
+        const val PROPOSAL = "proposal"
     }
 }
