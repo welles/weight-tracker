@@ -170,7 +170,7 @@ public sealed class ClaudeEstimatorTests
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, "authentication_error", "falsch eingerichtet", 503)]
-    [InlineData(HttpStatusCode.BadRequest, "invalid_request_error", "nicht verarbeiten", 502)]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_request_error", "nicht verarbeiten", 503)]
     [InlineData(HttpStatusCode.TooManyRequests, "rate_limit_error", "ausgelastet", 503)]
     public async Task Api_errors_are_translated(HttpStatusCode status, string type, string message, int statusCode)
     {

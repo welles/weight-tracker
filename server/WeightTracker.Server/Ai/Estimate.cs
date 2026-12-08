@@ -26,8 +26,11 @@ public sealed record EstimateRequest(
 public sealed record EstimateDto(IReadOnlyList<string> Questions, string Title, int Calories, int HealthScore, string HealthReason, string Basis);
 
 /// <summary>The estimate failed; the message is meant for the user.</summary>
-/// <param name="StatusCode">For the API: 502 when the AI failed, 503 when it is not set up or busy.</param>
-public sealed class EstimateException(string message, Exception? inner = null, int statusCode = StatusCodes.Status502BadGateway)
+/// <param name="StatusCode">
+/// For the API: 503 when the AI failed, is not set up or busy. Not 502: Cloudflare replaces an origin's 502 with its own
+/// error page, and the app would lose the message.
+/// </param>
+public sealed class EstimateException(string message, Exception? inner = null, int statusCode = StatusCodes.Status503ServiceUnavailable)
     : Exception(message, inner)
 {
     public int StatusCode { get; } = statusCode;

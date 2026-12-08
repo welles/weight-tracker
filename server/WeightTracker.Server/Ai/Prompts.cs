@@ -102,6 +102,17 @@ public static class Prompts
         }
         catch (JsonException)
         {
+            // Structured output should prevent it, but text around the JSON (a preface, a code fence) is not fatal.
+            if (json!.IndexOf('{') is var start and >= 0 && json.LastIndexOf('}') is var end && end > start)
+            {
+                try
+                {
+                    a = JsonSerializer.Deserialize<Answer>(json[start..(end + 1)], new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                }
+                catch (JsonException)
+                {
+                }
+            }
         }
         if (a is not { Title: { } title, Calories: { } calories, Health_Score: { } score } || string.IsNullOrWhiteSpace(title))
             throw new EstimateException("Die Antwort der KI war nicht verständlich. Bitte noch einmal versuchen.");
