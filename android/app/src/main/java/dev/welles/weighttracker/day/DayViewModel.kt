@@ -1,5 +1,6 @@
 package dev.welles.weighttracker.day
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.AppContainer
 import dev.welles.weighttracker.data.ApiException
@@ -24,9 +25,11 @@ import kotlinx.coroutines.launch
  * The "Heute" tab: one day with its dishes and weight. Shared by the activity, so that the calendar can open a day
  * in it.
  */
-class DayViewModel(private val container: AppContainer) : BaseViewModel() {
+class DayViewModel(private val container: AppContainer, private val state: SavedStateHandle) : BaseViewModel() {
     private val api = container.api
-    private val _date = MutableStateFlow(LocalDate.now())
+
+    // The day and whether it follows today survive the app being ended: a restored dish dialog belongs to that day.
+    private val _date = MutableStateFlow(state.get<String>(DATE)?.let(LocalDate::parse) ?: LocalDate.now())
     val date: StateFlow<LocalDate> = _date.asStateFlow()
 
     private val _day = MutableStateFlow<Load<Day>>(Load.Loading)
@@ -48,12 +51,17 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
     val mealDone: Flow<Unit> = _mealDone.receiveAsFlow()
 
     /** The shown day was not chosen: it moves on to the new today after midnight. */
-    private var followsToday = true
+    private var followsToday = state[FOLLOWS_TODAY] ?: true
+        set(value) {
+            field = value
+            state[FOLLOWS_TODAY] = value
+        }
     private var loadJob: Job? = null
 
     // The first load comes from the screen's resume (refresh).
     init {
         viewModelScope.launch { api.changes.collect { load(silent = true) } }
+        viewModelScope.launch { _date.collect { state[DATE] = it.toString() } }
     }
 
     fun show(date: LocalDate) {
@@ -111,9 +119,8 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
         }, { _weightDone.trySend(date) })
     }
 
-    /** A new dish by hand ([meal] null) or a changed one; the AI's rating stays with the dish. */
-    fun saveMeal(meal: Meal?, title: String, calories: Int) {
-        val date = _date.value
+    /** A new dish by hand ([meal] null) on [date] or a changed one; the AI's rating stays with the dish. */
+    fun saveMeal(meal: Meal?, date: LocalDate, title: String, calories: Int) {
         write({ _busy.value = it }, {
             if (meal == null) {
                 api.addMeal(MealInput(date, title.trim(), calories))
@@ -131,4 +138,9 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
     }
 
     fun title(date: LocalDate): String = Format.relativeDay(date, LocalDate.now())
+
+    private companion object {
+        const val DATE = "date"
+        const val FOLLOWS_TODAY = "followsToday"
+    }
 }

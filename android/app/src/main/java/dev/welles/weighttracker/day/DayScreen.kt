@@ -67,8 +67,9 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
     val date by vm.date.collectAsStateWithLifecycle()
     val load by vm.day.collectAsStateWithLifecycle()
     val meta by vm.meta.collectAsStateWithLifecycle()
-    // The open dish's id; 0 for a new one by hand, null for none.
+    // The open dish's id (0 for a new one by hand, null for none) and its day: it opens on no other day.
     var openMeal by rememberSaveable { mutableStateOf<Int?>(null) }
+    var openMealDate by rememberSaveable { mutableStateOf<String?>(null) }
     Messages(vm)
     LaunchedEffect(vm) { vm.mealDone.collect { openMeal = null } }
     LifecycleResumeEffect(vm) {
@@ -94,7 +95,7 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
                 SectionCard(padding = 0.dp) {
                     day.meals.forEachIndexed { i, meal ->
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        MealRow(meal) { openMeal = meal.id }
+                        MealRow(meal) { openMealDate = day.date.toString(); openMeal = meal.id }
                     }
                 }
             }
@@ -104,9 +105,9 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
                         Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp))
                         Text("Gericht eintragen", Modifier.padding(start = 8.dp))
                     }
-                    TextButton(onClick = { openMeal = 0 }) { Text("Von Hand") }
+                    TextButton(onClick = { openMealDate = day.date.toString(); openMeal = 0 }) { Text("Von Hand") }
                 } else {
-                    Button(onClick = { openMeal = 0 }) {
+                    Button(onClick = { openMealDate = day.date.toString(); openMeal = 0 }) {
                         Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                         Text("Gericht eintragen", Modifier.padding(start = 8.dp))
                     }
@@ -114,8 +115,13 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
             }
             openMeal?.let { id ->
                 val meal = day.meals.find { it.id == id }
-                // The dish was deleted elsewhere meanwhile: nothing to show.
-                if (id == 0 || meal != null) MealDialog(meal, vm, onClose = { openMeal = null })
+                // Another day is shown by now, or the dish was deleted elsewhere meanwhile: closed for good, so that it
+                // does not pop up later on its own.
+                if (openMealDate == day.date.toString() && (id == 0 || meal != null)) {
+                    MealDialog(meal, day.date, vm, onClose = { openMeal = null })
+                } else {
+                    LaunchedEffect(Unit) { openMeal = null }
+                }
             }
         }
     }
@@ -219,7 +225,7 @@ private fun MealRow(meal: Meal, onClick: () -> Unit) {
 
 /** A dish: its AI rating with the reason, title and calories to correct, delete. Without [meal]: a new one by hand. */
 @Composable
-private fun MealDialog(meal: Meal?, vm: DayViewModel, onClose: () -> Unit) {
+private fun MealDialog(meal: Meal?, date: LocalDate, vm: DayViewModel, onClose: () -> Unit) {
     var title by rememberSaveable { mutableStateOf(meal?.title ?: "") }
     var calories by rememberSaveable { mutableStateOf(meal?.calories?.toString() ?: "") }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -244,7 +250,7 @@ private fun MealDialog(meal: Meal?, vm: DayViewModel, onClose: () -> Unit) {
         },
         confirmButton = {
             TextButton(
-                onClick = { kcal?.let { vm.saveMeal(meal, title, it) } },
+                onClick = { kcal?.let { vm.saveMeal(meal, date, title, it) } },
                 enabled = !busy && title.isNotBlank() && kcal != null,
             ) { Text("Speichern") }
         },

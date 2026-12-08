@@ -93,7 +93,7 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     // Shared by the activity: the calendar opens a day in the "Heute" tab. Per server, so a new setup starts afresh.
-    val dayVm = viewModel(key = "day:$serverUrl") { DayViewModel(container) }
+    val dayVm = viewModel(key = "day:$serverUrl") { DayViewModel(container, createSavedStateHandle()) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val showBar = route != Routes.ESTIMATE
