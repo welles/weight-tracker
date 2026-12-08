@@ -48,11 +48,11 @@ public sealed class ClaudeEstimator(
     private readonly TimeSpan _budget = budget ?? Budget;
     private readonly Lazy<AnthropicClient> _client = new(() =>
     {
-        // Errors (5xx, 429, connection) are retried once; the overall budget in RunAsync stops a retry after a timeout.
+        // No retries by the SDK: it would also retry a timeout, and wait out a long retry-after. See CreateAsync.
         var timeout = (budget ?? Budget) + TimeSpan.FromSeconds(5);
         return http is null
-            ? new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = timeout, MaxRetries = 1 }
-            : new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = timeout, MaxRetries = 1, HttpClient = http };
+            ? new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = timeout, MaxRetries = 0 }
+            : new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = timeout, MaxRetries = 0, HttpClient = http };
     });
 
     public bool Available => !string.IsNullOrWhiteSpace(_options.ApiKey);
@@ -116,16 +116,18 @@ public sealed class ClaudeEstimator(
         deadline.CancelAfter(_budget);
         try
         {
-            var response = await _client.Value.Beta.Messages.Create(parameters, deadline.Token);
+            var response = await CreateAsync(parameters, deadline.Token);
             Log(response);
             // The search loop hit the server's iteration limit (rare with at most 5 searches): estimate once more from what
             // the model knows, without searching, instead of resuming a turn full of search results.
             if (response.StopReason == "pause_turn")
             {
                 log.LogWarning("Estimate paused after searching; asking again without search");
-                response = await _client.Value.Beta.Messages.Create(parameters with { Tools = null }, deadline.Token);
+                response = await CreateAsync(parameters with { Tools = null }, deadline.Token);
                 Log(response);
             }
+            if (response.StopReason == "pause_turn")
+                throw new EstimateException("Die KI ist zu keinem Ergebnis gekommen. Bitte noch einmal versuchen.");
             return Read(response, final);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -146,6 +148,25 @@ public sealed class ClaudeEstimator(
         {
             // API errors, network errors, and also an answer the SDK cannot read (unexpected JSON or block shape).
             throw Translate(e, images.Count > 0);
+        }
+    }
+
+    /// <summary>
+    /// One request, retried once after a second on a server or connection error. A rate limit (429) is not waited out:
+    /// the user gets "ausgelastet" right away instead of a spinner until the deadline.
+    /// </summary>
+    private async Task<BetaMessage> CreateAsync(MessageCreateParams parameters, CancellationToken ct)
+    {
+        try
+        {
+            return await _client.Value.Beta.Messages.Create(parameters, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested
+                                  && e is Anthropic5xxException or AnthropicOverloadedException or AnthropicIOException or HttpRequestException)
+        {
+            log.LogInformation(e, "Claude request failed; trying once more");
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+            return await _client.Value.Beta.Messages.Create(parameters, ct);
         }
     }
 
@@ -201,7 +222,7 @@ public sealed class ClaudeEstimator(
                 log.LogWarning(e, "Claude API busy ({Type})", type);
                 return new EstimateException("Die KI ist gerade ausgelastet. Bitte gleich noch einmal versuchen.", e,
                     StatusCodes.Status503ServiceUnavailable);
-            case null when e is not (AnthropicException or HttpRequestException or TaskCanceledException):
+            case null when e is AnthropicInvalidDataException || e is not (AnthropicException or HttpRequestException or TaskCanceledException):
                 log.LogError(e, "Unreadable Claude API answer");
                 return new EstimateException("Die Antwort der KI war unlesbar. Bitte noch einmal versuchen.", e);
             default:

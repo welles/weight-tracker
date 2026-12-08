@@ -61,6 +61,8 @@ public static class Prompts
         {
             text.AppendLine();
             text.AppendLine($"Deine bisherige Schätzung: {p.Title}, {p.Calories} kcal, Gesundheit {p.HealthScore}/5. Grundlage: {p.Basis}");
+            text.AppendLine("Titel und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
+                            "solange meine Antworten oder meine Korrektur nichts anderes ergeben.");
         }
         if (request.Answers is { Count: > 0 } answers)
         {
