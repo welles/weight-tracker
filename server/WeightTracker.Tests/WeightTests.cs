@@ -6,7 +6,7 @@ namespace WeightTracker.Tests;
 
 public sealed class WeightTests : IAsyncLifetime
 {
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
+    private static readonly DateOnly Today = TestServer.Today;
     private readonly TestServer _server = new();
     private HttpClient _http = null!;
 
@@ -85,7 +85,7 @@ public sealed class WeightTests : IAsyncLifetime
 
         var stats = await StatsAsync(30);
         Assert.Equal(new WeightDto(Today, 80), stats.Latest);
-        Assert.Equal(80 - 83, stats.ChangeWeek);   // last weight at least 7 days older: day -8
+        Assert.Equal(80 - 83, stats.ChangeWeek);   // newest weight 7 to 14 days older: day -8
         Assert.Equal(80 - 90, stats.ChangeMonth);  // day -40, outside the range but still the comparison
         Assert.Equal((80, 84), (stats.Min!.Value, stats.Max!.Value));
         Assert.Equal((84 + 83 + 81 + 80) / 4.0, stats.Average);
@@ -114,5 +114,70 @@ public sealed class WeightTests : IAsyncLifetime
         var stats = await StatsAsync(30, Today.AddDays(-1));
         Assert.Equal(new WeightDto(Today.AddDays(-5), 82), stats.Latest);
         Assert.Single(stats.Points);
+    }
+
+    [Fact]
+    public async Task Changes_compare_with_exactly_seven_days_back_and_the_trend_excludes_it()
+    {
+        await SetAsync(Today.AddDays(-7), 85);
+        await SetAsync(Today, 80);
+        var stats = await StatsAsync(30);
+        Assert.Equal(-5, stats.ChangeWeek);
+        Assert.Null(stats.ChangeMonth);
+        Assert.Equal(80, stats.Points[^1].Trend); // the trend covers days -6 … 0
+    }
+
+    [Fact]
+    public async Task Changes_ignore_comparisons_that_are_too_old()
+    {
+        await SetAsync(Today.AddDays(-100), 90);
+        await SetAsync(Today, 80);
+        var stats = await StatsAsync(30);
+        Assert.Null(stats.ChangeWeek);
+        Assert.Null(stats.ChangeMonth);
+    }
+
+    [Fact]
+    public async Task Changes_are_left_out_when_the_last_weight_is_not_current()
+    {
+        await SetAsync(Today.AddDays(-29), 85);
+        await SetAsync(Today.AddDays(-21), 84);
+        var stats = await StatsAsync(30);
+        Assert.Equal(new WeightDto(Today.AddDays(-21), 84), stats.Latest);
+        Assert.Null(stats.ChangeWeek);
+    }
+
+    [Fact]
+    public async Task Stats_default_to_the_server_today()
+    {
+        await SetAsync(Today, 80);
+        var stats = await (await _http.GetAsync("/api/v1/weights/stats?days=30")).ReadAsync<WeightStatsDto>();
+        Assert.Equal(Today, stats.To);
+        Assert.Equal(new WeightDto(Today, 80), stats.Latest);
+    }
+
+    [Theory]
+    [InlineData("days=-1")]
+    [InlineData("days=2147483647")]
+    [InlineData("days=30&to=0001-01-05")]
+    [InlineData("days=30&to=2026-06-17")]
+    public async Task Invalid_ranges_are_refused(string query) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/v1/weights/stats?{query}")).StatusCode);
+
+    [Fact]
+    public async Task Days_before_2000_are_refused() =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/v1/weights/1999-12-31", new { kg = 80 })).StatusCode);
+
+    [Theory]
+    [InlineData("2026-6-1")]
+    [InlineData("20260601")]
+    public async Task Days_must_be_written_yyyy_MM_dd(string day) =>
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/v1/weights/{day}", new { kg = 80 })).StatusCode);
+
+    [Fact]
+    public async Task The_server_today_moves_on_at_midnight()
+    {
+        _server.Time.Advance(TimeSpan.FromDays(1));
+        await SetAsync(Today.AddDays(2), 80); // tomorrow of the new today
     }
 }

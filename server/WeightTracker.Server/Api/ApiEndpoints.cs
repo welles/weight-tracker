@@ -15,6 +15,9 @@ public sealed record WeightBody(int Kg);
 /// </summary>
 public static class ApiEndpoints
 {
+    /// <summary>Days in a route are exactly yyyy-MM-dd; anything else is not found.</summary>
+    private const string DatePattern = @"^\d{{4}}-\d{{2}}-\d{{2}}$";
+
     public static RouteGroupBuilder MapApi(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/v1").AddEndpointFilter(async (ctx, next) =>
@@ -43,9 +46,9 @@ public static class ApiEndpoints
         api.MapPut("/settings", (SettingsDto body, SettingsService settings, CancellationToken ct) => settings.UpdateAsync(body, ct));
 
         api.MapGet("/weights", (DateOnly from, DateOnly to, WeightService weights, CancellationToken ct) => weights.ListAsync(from, to, ct));
-        api.MapPut("/weights/{date}", (DateOnly date, WeightBody body, WeightService weights, CancellationToken ct) =>
+        api.MapPut("/weights/{date:regex(" + DatePattern + ")}", (DateOnly date, WeightBody body, WeightService weights, CancellationToken ct) =>
             weights.SetAsync(date, body.Kg, ct));
-        api.MapDelete("/weights/{date}", async (DateOnly date, WeightService weights, CancellationToken ct) =>
+        api.MapDelete("/weights/{date:regex(" + DatePattern + ")}", async (DateOnly date, WeightService weights, CancellationToken ct) =>
             await weights.DeleteAsync(date, ct) ? Results.NoContent() : Results.NotFound());
         // days: 30, 90, 365 … or 0 for everything; to: the client's today.
         api.MapGet("/weights/stats", async (int days, DateOnly? to, WeightService weights, SettingsService settings, CancellationToken ct) =>

@@ -10,8 +10,11 @@ public sealed record WeightPointDto(DateOnly Date, int Kg, double Trend);
 
 /// <summary>Weight statistics over a range of days ending at <see cref="To"/>.</summary>
 /// <param name="Latest">The newest weight up to <see cref="To"/>, also before the range.</param>
-/// <param name="ChangeWeek">Latest minus the last weight at least 7 days older; null without one.</param>
-/// <param name="ChangeMonth">Latest minus the last weight at least 30 days older; null without one.</param>
+/// <param name="ChangeWeek">
+/// Latest minus the newest weight 7 to 14 days older; null if there is none or the latest is more than 7 days before
+/// <see cref="To"/>, since the figure would no longer be current.
+/// </param>
+/// <param name="ChangeMonth">The same for 30 to 60 days.</param>
 /// <param name="Min">Lowest weight in the range.</param>
 /// <param name="Max">Highest weight in the range.</param>
 /// <param name="Average">Mean weight in the range.</param>
@@ -57,7 +60,7 @@ public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock cloc
     {
         if (kg is < Limits.MinKg or > Limits.MaxKg)
             throw new ValidationException($"Das Gewicht muss zwischen {Limits.MinKg} und {Limits.MaxKg} kg liegen.");
-        clock.EnsureNotFuture(date);
+        clock.EnsureValidDay(date);
         await using var ctx = await db.CreateDbContextAsync(ct);
         var entry = await ctx.Weights.FindAsync([date], ct);
         if (entry is null) ctx.Weights.Add(new WeightEntry { Date = date, Kg = kg });
@@ -78,10 +81,12 @@ public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock cloc
 
     /// <param name="days">Length of the range in days; 0 for everything up to <paramref name="to"/>.</param>
     /// <param name="to">Last day of the range; default today.</param>
+    /// <exception cref="ValidationException">Invalid range.</exception>
     public async Task<WeightStatsDto> StatsAsync(int days, DateOnly? to, int? targetKg, CancellationToken ct = default)
     {
-        if (days < 0) throw new ValidationException("Der Zeitraum darf nicht negativ sein.");
+        if (days is < 0 or > Limits.MaxRangeDays) throw new ValidationException("Ungültiger Zeitraum.");
         var end = to ?? clock.Today;
+        clock.EnsureValidDay(end);
         await using var ctx = await db.CreateDbContextAsync(ct);
         var upToEnd = ctx.Weights.AsNoTracking().Where(w => w.Date <= end);
         var first = await upToEnd.OrderBy(w => w.Date).Select(w => (DateOnly?)w.Date).FirstOrDefaultAsync(ct);
@@ -97,9 +102,10 @@ public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock cloc
         var latest = await upToEnd.OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
         async Task<int?> ChangeSince(int daysBack)
         {
-            if (latest is null) return null;
-            var limit = latest.Date.AddDays(-daysBack);
-            var before = await upToEnd.Where(w => w.Date <= limit).OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
+            if (latest is null || latest.Date < end.AddDays(-daysBack)) return null;
+            var newest = latest.Date.AddDays(-daysBack);
+            var oldest = newest.AddDays(-daysBack);
+            var before = await upToEnd.Where(w => w.Date <= newest && w.Date >= oldest).OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
             return before is null ? null : latest.Kg - before.Kg;
         }
 

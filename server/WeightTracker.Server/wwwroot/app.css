@@ -52,7 +52,7 @@ html, body { margin: 0; }
 .wt-chart { width: 100%; height: auto; display: block; }
 .wt-chart-empty { padding: 32px 0; text-align: center; }
 .wt-chart-grid { stroke: var(--mud-palette-lines-default); stroke-width: 1; }
-.wt-chart-label { fill: var(--mud-palette-text-secondary); font-size: 11px; }
+.wt-chart-label { fill: var(--mud-palette-text-secondary); font-size: 12px; }
 .wt-chart-dot { fill: color-mix(in srgb, var(--mud-palette-primary) 45%, transparent); }
 .wt-chart-trend { fill: none; stroke: var(--mud-palette-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .wt-chart-target { stroke: var(--mud-palette-secondary); stroke-width: 1.5; stroke-dasharray: 6 5; }
