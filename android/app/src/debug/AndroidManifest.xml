@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds may talk to a local server over plain HTTP (e.g. http://10.0.2.2:5090 from the emulator). -->
+<!-- Debug builds may talk to a local server over plain HTTP. From API 37 on, addresses in the local network (also the
+     emulator's 10.0.2.2) need ACCESS_LOCAL_NETWORK, a runtime permission the app does not ask for: either
+     `adb reverse tcp:5090 tcp:5090` and http://127.0.0.1:5090, or grant it by hand (see README). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <application android:usesCleartextTraffic="true" />
 </manifest>

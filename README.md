@@ -45,7 +45,15 @@ Android-App (Android SDK unter `$ANDROID_HOME`, JDK 21+):
 cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Die App verbindet sich beim ersten Start per QR-Code oder eingefügtem JSON aus der Web-App (Einstellungen › Geräte verbinden). Debug-Builds (`dev.welles.weighttracker.debug`) dürfen per HTTP mit einem lokalen Server sprechen, z. B. `{"url": "http://10.0.2.2:5090"}` im Emulator. Release-Builds werden mit `WT_KEYSTORE_FILE`, `WT_KEYSTORE_PASSWORD`, `WT_KEY_ALIAS`, `WT_KEY_PASSWORD` signiert; `versionCode`/`versionName` kommen als Gradle-Properties (`-PversionCode=… -PversionName=…`).
+Die App verbindet sich beim ersten Start per QR-Code oder eingefügtem JSON aus der Web-App (Einstellungen › Geräte verbinden). Debug-Builds (`dev.welles.weighttracker.debug`) dürfen per HTTP mit einem lokalen Server sprechen. Ab API 37 braucht der Zugriff aufs lokale Netz (auch `10.0.2.2` im Emulator) die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK`, nach der die App nicht fragt; am einfachsten leitet `adb reverse` den Port aufs Gerät bzw. in den Emulator weiter:
+
+```bash
+adb reverse tcp:5090 tcp:5090   # dann {"url": "http://127.0.0.1:5090"} in der App
+```
+
+Alternativ die Berechtigung von Hand erteilen (`adb shell pm grant dev.welles.weighttracker.debug android.permission.ACCESS_LOCAL_NETWORK`) und `http://10.0.2.2:5090` verwenden.
+
+Release-Builds werden mit `WT_KEYSTORE_FILE`, `WT_KEYSTORE_PASSWORD`, `WT_KEY_ALIAS`, `WT_KEY_PASSWORD` signiert; `versionCode`/`versionName` kommen als Gradle-Properties (`-PversionCode=… -PversionName=…`).
 
 ## Betrieb
 
