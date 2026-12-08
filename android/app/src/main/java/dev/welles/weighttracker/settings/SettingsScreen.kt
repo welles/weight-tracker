@@ -120,6 +120,8 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
         val s = _ui.value
         val goal = parseWhole(s.goal) ?: return message("Bitte ein Tageskalorienziel eingeben.")
         val target = if (s.target.isBlank()) null else parseWhole(s.target) ?: return
+        // A refresh still under way would put the old goals back after the save.
+        loadJob?.cancel()
         write({ busy -> _ui.update { it.copy(saving = busy) } }, {
             show(api.saveSettings(Settings(goal, target)))
             message("Gespeichert")
