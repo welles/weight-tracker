@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using WeightTracker.Server.Devices;
 using WeightTracker.Server.Security;
 
 namespace WeightTracker.Tests;
@@ -16,6 +17,14 @@ public sealed class DeviceTests
     };
 
     [Fact]
+    public async Task Without_a_public_url_the_request_address_is_used()
+    {
+        await using var factory = new TestServer(settings: new Dictionary<string, string>(Devices) { [DeviceEndpoints.PublicUrlKey] = "" });
+        var setup = JsonDocument.Parse(await factory.CreateClient().GetStringAsync("/devices/phone/setup.json")).RootElement;
+        Assert.Equal("http://localhost", setup.GetProperty("url").GetString());
+    }
+
+    [Fact]
     public async Task Owner_gets_setup_json_and_qr_code()
     {
         await using var factory = new TestServer(settings: Devices);
@@ -25,7 +34,8 @@ public sealed class DeviceTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var setup = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        Assert.Equal("http://localhost", setup.GetProperty("url").GetString());
+        // The configured public address, not the request's (forwarded) host.
+        Assert.Equal("https://weight.welles.app", setup.GetProperty("url").GetString());
         Assert.Equal("phone-id.access", setup.GetProperty("clientId").GetString());
         Assert.Equal("phone-secret", setup.GetProperty("clientSecret").GetString());
 

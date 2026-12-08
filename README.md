@@ -52,5 +52,7 @@ Jeder Commit auf `main` ist ein Release: CI testet, baut das Image `ghcr.io/well
 | `WeightTracker__Ai__ApiKey` | Claude-API-Key für die KI-Schätzung; ohne ihn werden Gerichte nur von Hand eingetragen |
 | `WeightTracker__Ai__Model`, `WeightTracker__Ai__Effort` | Standard `claude-opus-5-5`, `medium` (low, medium, high, xhigh, max) |
 | `WeightTracker__Ai__MaxPerHour` | Schätzungen pro Stunde, Standard 60 (Schutz vor einer Endlosschleife eines Clients) |
+| `WeightTracker__Devices__<Name>__ClientId`, `…__ClientSecret` | Service-Token eines Handys (Name ohne `/` und `:`); in den Einstellungen als QR-Code |
+| `WeightTracker__PublicUrl` | Adresse im QR-Code, Standard `https://weight.welles.app` (lokal: die Adresse der Anfrage) |
 
 Daten liegen in `/data` (SQLite-Datenbank, Data-Protection-Keys).

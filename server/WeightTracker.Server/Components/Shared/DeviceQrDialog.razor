@@ -1,6 +1,4 @@
 @* A device's connection as QR code (app: "QR-Code scannen") or setup JSON to paste ("Einfügen"). *@
-@inject IJSRuntime Js
-@inject ISnackbar Snackbar
 
 <MudDialog>
     <DialogContent>
@@ -10,7 +8,8 @@
         </MudText>
     </DialogContent>
     <DialogActions>
-        <MudButton StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyAsync">Kopieren</MudButton>
+        @* Copied by app.js in the click itself (data-wt-copy), see there. *@
+        <MudButton StartIcon="@Icons.Material.Outlined.ContentCopy" data-wt-copy="@Url("setup.json")"><span class="wt-copy-label">Kopieren</span></MudButton>
         <MudButton OnClick="() => Dialog.Close()">Schließen</MudButton>
     </DialogActions>
 </MudDialog>
@@ -20,12 +19,6 @@
     [Parameter] public required string Name { get; set; }
 
     private string Url(string file) => $"/devices/{Uri.EscapeDataString(Name)}/{file}";
-
-    private async Task CopyAsync()
-    {
-        var copied = await Js.InvokeAsync<bool>("wt.copyFromUrl", Url("setup.json"));
-        Snackbar.Add(copied ? "Kopiert" : "Kopieren fehlgeschlagen");
-    }
 
     public static Task ShowAsync(IDialogService dialogs, string name) =>
         dialogs.ShowAsync<DeviceQrDialog>(name,
