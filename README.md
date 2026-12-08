@@ -55,7 +55,7 @@ Alternativ die Berechtigung von Hand erteilen (`adb shell pm grant dev.welles.we
 
 Release-Builds werden mit `WT_KEYSTORE_FILE`, `WT_KEYSTORE_PASSWORD`, `WT_KEY_ALIAS`, `WT_KEY_PASSWORD` signiert; `versionCode`/`versionName` kommen als Gradle-Properties (`-PversionCode=… -PversionName=…`).
 
-Benachrichtigungen (Einstellungen › Benachrichtigungen, nur auf dem Gerät gespeichert): die morgendliche Erinnerung ans Wiegen mit Eingabe direkt in der Benachrichtigung und die dauerhafte Anzeige „Kalorien heute“. Die Erinnerung braucht keine Berechtigung für exakte Wecker; sie kommt höchstens etwa anderthalb Minuten nach der eingestellten Zeit (`android/…/notify/NotificationLogic.kt`).
+Benachrichtigungen (Einstellungen › Benachrichtigungen, nur auf dem Gerät gespeichert): die morgendliche Erinnerung ans Wiegen mit Eingabe direkt in der Benachrichtigung und die dauerhafte Anzeige „Kalorien heute“. Die Erinnerung kommt pünktlich per exaktem Wecker (`USE_EXACT_ALARM`, bei der Installation erteilt); war das Telefon zur eingestellten Zeit aus, kommt sie bis zu vier Stunden später noch nach, am selben Tag. Sie gilt nur für ihren Tag und verschwindet um Mitternacht.
 
 ## Betrieb
 

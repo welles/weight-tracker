@@ -32,6 +32,7 @@ class NotificationSettings(private val context: Context) {
     private val lastDate = stringPreferencesKey("calories_date")
     private val lastTotal = intPreferencesKey("calories_total")
     private val lastGoal = intPreferencesKey("calories_goal")
+    private val handled = stringPreferencesKey("reminder_handled")
 
     val prefs: Flow<NotificationPrefs> = context.notificationStore.data.map { it.toPrefs() }
 
@@ -53,6 +54,14 @@ class NotificationSettings(private val context: Context) {
 
     suspend fun setCalories(enabled: Boolean) {
         context.notificationStore.edit { it[calories] = enabled }
+    }
+
+    /** The last day whose reminder was due (shown or found unnecessary); a missed one is caught up on that day. */
+    suspend fun reminderHandled(): LocalDate? =
+        context.notificationStore.data.first()[handled]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    suspend fun setReminderHandled(date: LocalDate) {
+        context.notificationStore.edit { it[handled] = date.toString() }
     }
 
     suspend fun lastCalories(): CaloriesSnapshot? {
