@@ -1,0 +1,44 @@
+namespace WeightTracker.Server.Data;
+
+/// <summary>The weight of one day, in whole kilograms. One entry per day, no time of day.</summary>
+public sealed class WeightEntry
+{
+    public DateOnly Date { get; set; }
+
+    public int Kg { get; set; }
+}
+
+/// <summary>
+/// A dish eaten on a day: title, calories and the AI's health score (1 bad … 5 optimal) with its reason. No time of day, no
+/// meal type, no macronutrients. The dishes of a day are shown in the order they were entered (<see cref="Id"/>).
+/// </summary>
+public sealed class Meal
+{
+    public int Id { get; set; }
+
+    public DateOnly Date { get; set; }
+
+    public string Title { get; set; } = "";
+
+    public int Calories { get; set; }
+
+    /// <summary>1 (bad) … 5 (optimal).</summary>
+    public int HealthScore { get; set; }
+
+    /// <summary>Why the dish got its score.</summary>
+    public string HealthReason { get; set; } = "";
+}
+
+/// <summary>The user's settings; a single row.</summary>
+public sealed class UserSettings
+{
+    public const int SingletonId = 1;
+    public const int DefaultDailyCalorieGoal = 1500;
+
+    public int Id { get; set; } = SingletonId;
+
+    public int DailyCalorieGoal { get; set; } = DefaultDailyCalorieGoal;
+
+    /// <summary>Optional target weight in kg, drawn into the weight chart.</summary>
+    public int? TargetWeightKg { get; set; }
+}

@@ -1,0 +1,46 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace WeightTracker.Server.Data;
+
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<WeightEntry> Weights => Set<WeightEntry>();
+
+    public DbSet<Meal> Meals => Set<Meal>();
+
+    public DbSet<UserSettings> Settings => Set<UserSettings>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<WeightEntry>(e =>
+        {
+            e.ToTable("Weights");
+            e.HasKey(w => w.Date);
+        });
+        b.Entity<Meal>(e =>
+        {
+            e.ToTable("Meals");
+            e.Property(m => m.Title).HasMaxLength(Limits.TitleLength);
+            e.Property(m => m.HealthReason).HasMaxLength(Limits.ReasonLength);
+            e.HasIndex(m => m.Date);
+        });
+        b.Entity<UserSettings>(e =>
+        {
+            e.ToTable("Settings");
+            e.Property(s => s.Id).ValueGeneratedNever();
+            e.HasData(new UserSettings());
+        });
+    }
+}
+
+/// <summary>Bounds of the stored values, checked by the services before anything is written.</summary>
+public static class Limits
+{
+    public const int TitleLength = 200;
+    public const int ReasonLength = 2000;
+    public const int MinKg = 20;
+    public const int MaxKg = 400;
+    public const int MaxCalories = 20_000;
+    public const int MinCalorieGoal = 500;
+    public const int MaxCalorieGoal = 10_000;
+}

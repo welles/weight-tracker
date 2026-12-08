@@ -1,0 +1,72 @@
+@page "/settings"
+@inject SettingsService Settings
+@inject AndroidApp Android
+@inject ISnackbar Snackbar
+
+<PageTitle>Einstellungen · Weight Tracker</PageTitle>
+
+<MudText Typo="Typo.h6" HtmlTag="h1" Class="mb-4">Einstellungen</MudText>
+
+@if (_loaded)
+{
+    <MudPaper Class="wt-card" Elevation="0">
+        <MudText Typo="Typo.subtitle1" Class="mb-2">Ziele</MudText>
+        <MudNumericField T="int" @bind-Value="_goal" Label="Tageskalorienziel" Adornment="Adornment.End" AdornmentText="kcal"
+                         Min="WeightTracker.Server.Data.Limits.MinCalorieGoal" Max="WeightTracker.Server.Data.Limits.MaxCalorieGoal" Step="50"
+                         Variant="Variant.Outlined" Class="mb-3" />
+        <MudNumericField T="int?" @bind-Value="_targetWeight" Label="Zielgewicht (optional)" Adornment="Adornment.End" AdornmentText="kg"
+                         Min="WeightTracker.Server.Data.Limits.MinKg" Max="WeightTracker.Server.Data.Limits.MaxKg"
+                         Clearable="true" Variant="Variant.Outlined" Class="mb-3" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving">Speichern</MudButton>
+    </MudPaper>
+}
+
+<MudPaper Class="wt-card" Elevation="0">
+    <MudText Typo="Typo.subtitle1" Class="mb-2">Android-App</MudText>
+    @if (_app is { } app)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2">Version @app.VersionName · @(app.Size / 1024 / 1024) MB</MudText>
+        <MudButton Href="@("/api/v1/app/" + AndroidApp.ApkName)" Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Download"
+                   UserAttributes="@(new Dictionary<string, object> { ["download"] = AndroidApp.ApkName })">APK herunterladen</MudButton>
+    }
+    else
+    {
+        <MudText Typo="Typo.body2" Color="Color.Secondary">Dieser Server bringt keine App mit (lokaler Build).</MudText>
+    }
+</MudPaper>
+
+<MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-4">Server @AppVersion.Display</MudText>
+
+@code {
+    private bool _loaded;
+    private bool _saving;
+    private int _goal;
+    private int? _targetWeight;
+    private AndroidAppInfo? _app;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var s = await Settings.GetAsync();
+        (_goal, _targetWeight) = (s.DailyCalorieGoal, s.TargetWeightKg);
+        _app = Android.Get();
+        _loaded = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        try
+        {
+            await Settings.UpdateAsync(new SettingsDto(_goal, _targetWeight));
+            Snackbar.Add("Gespeichert", Severity.Success);
+        }
+        catch (ValidationException e)
+        {
+            Snackbar.Add(e.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}
