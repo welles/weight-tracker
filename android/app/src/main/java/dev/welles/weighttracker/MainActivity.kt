@@ -4,6 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import dev.welles.weighttracker.ui.AppNavigation
 import dev.welles.weighttracker.ui.WeightTrackerTheme
 
@@ -16,7 +20,11 @@ class MainActivity : ComponentActivity() {
         // and open the weight entry of today.
         setContent {
             WeightTrackerTheme {
-                AppNavigation(container)
+                // The background and content color for everything, also the setup and the loading box outside the
+                // Scaffold (else their text stays black in dark mode).
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AppNavigation(container)
+                }
             }
         }
     }

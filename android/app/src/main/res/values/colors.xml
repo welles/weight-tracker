@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#2E7D5B</color>
+    <!-- The Compose theme's background (ui/Theme.kt); values-night has the dark one. -->
+    <color name="window_background">#F7F8F7</color>
 </resources>
