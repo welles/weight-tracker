@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -174,6 +176,8 @@ fun SetupScreen(container: AppContainer, onDone: () -> Unit, onCancel: (() -> Un
                 OutlinedTextField(
                     json, { json = it; invalid = false }, label = { Text("JSON") }, minLines = 4, modifier = Modifier.fillMaxWidth(),
                     isError = invalid, supportingText = { if (invalid) Text("Keine gültige Konfiguration") },
+                    // It holds the client secret: the keyboard should neither learn nor suggest it.
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
                 )
             },
             confirmButton = {
