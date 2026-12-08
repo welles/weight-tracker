@@ -1,0 +1,119 @@
+using Microsoft.EntityFrameworkCore;
+using WeightTracker.Server.Data;
+
+namespace WeightTracker.Server.Services;
+
+public sealed record WeightDto(DateOnly Date, int Kg);
+
+/// <param name="Trend">Mean of the weights of the seven days up to and including <paramref name="Date"/>.</param>
+public sealed record WeightPointDto(DateOnly Date, int Kg, double Trend);
+
+/// <summary>Weight statistics over a range of days ending at <see cref="To"/>.</summary>
+/// <param name="Latest">The newest weight up to <see cref="To"/>, also before the range.</param>
+/// <param name="ChangeWeek">Latest minus the last weight at least 7 days older; null without one.</param>
+/// <param name="ChangeMonth">Latest minus the last weight at least 30 days older; null without one.</param>
+/// <param name="Min">Lowest weight in the range.</param>
+/// <param name="Max">Highest weight in the range.</param>
+/// <param name="Average">Mean weight in the range.</param>
+/// <param name="TargetKg">The target weight from the settings.</param>
+/// <param name="ToTarget">Latest minus target (positive: still above it).</param>
+/// <param name="Points">The weights in the range, oldest first, with their 7-day trend.</param>
+public sealed record WeightStatsDto(
+    DateOnly From,
+    DateOnly To,
+    WeightDto? Latest,
+    int? ChangeWeek,
+    int? ChangeMonth,
+    int? Min,
+    int? Max,
+    double? Average,
+    int? TargetKg,
+    int? ToTarget,
+    IReadOnlyList<WeightPointDto> Points);
+
+/// <summary>One weight per day in whole kilograms; entering a day again replaces its weight.</summary>
+public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock clock, ChangeNotifier changes)
+{
+    public const int TrendDays = 7;
+
+    public async Task<IReadOnlyList<WeightDto>> ListAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        return await ctx.Weights.AsNoTracking()
+            .Where(w => w.Date >= from && w.Date <= to)
+            .OrderBy(w => w.Date)
+            .Select(w => new WeightDto(w.Date, w.Kg))
+            .ToListAsync(ct);
+    }
+
+    public async Task<WeightDto?> GetAsync(DateOnly date, CancellationToken ct = default)
+    {
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        return await ctx.Weights.AsNoTracking().Where(w => w.Date == date).Select(w => new WeightDto(w.Date, w.Kg)).SingleOrDefaultAsync(ct);
+    }
+
+    /// <exception cref="ValidationException">Weight out of range or the day lies in the future.</exception>
+    public async Task<WeightDto> SetAsync(DateOnly date, int kg, CancellationToken ct = default)
+    {
+        if (kg is < Limits.MinKg or > Limits.MaxKg)
+            throw new ValidationException($"Das Gewicht muss zwischen {Limits.MinKg} und {Limits.MaxKg} kg liegen.");
+        clock.EnsureNotFuture(date);
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var entry = await ctx.Weights.FindAsync([date], ct);
+        if (entry is null) ctx.Weights.Add(new WeightEntry { Date = date, Kg = kg });
+        else entry.Kg = kg;
+        await ctx.SaveChangesAsync(ct);
+        changes.Notify();
+        return new WeightDto(date, kg);
+    }
+
+    /// <returns>False if the day had no weight.</returns>
+    public async Task<bool> DeleteAsync(DateOnly date, CancellationToken ct = default)
+    {
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var deleted = await ctx.Weights.Where(w => w.Date == date).ExecuteDeleteAsync(ct) > 0;
+        if (deleted) changes.Notify();
+        return deleted;
+    }
+
+    /// <param name="days">Length of the range in days; 0 for everything up to <paramref name="to"/>.</param>
+    /// <param name="to">Last day of the range; default today.</param>
+    public async Task<WeightStatsDto> StatsAsync(int days, DateOnly? to, int? targetKg, CancellationToken ct = default)
+    {
+        if (days < 0) throw new ValidationException("Der Zeitraum darf nicht negativ sein.");
+        var end = to ?? clock.Today;
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var upToEnd = ctx.Weights.AsNoTracking().Where(w => w.Date <= end);
+        var first = await upToEnd.OrderBy(w => w.Date).Select(w => (DateOnly?)w.Date).FirstOrDefaultAsync(ct);
+        var start = days > 0 ? end.AddDays(1 - days) : first ?? end;
+
+        // The range plus the days its first trend values reach back to.
+        var weights = await upToEnd.Where(w => w.Date >= start.AddDays(1 - TrendDays)).OrderBy(w => w.Date).ToListAsync(ct);
+        var points = weights.Where(w => w.Date >= start)
+            .Select(w => new WeightPointDto(w.Date, w.Kg,
+                weights.Where(o => o.Date > w.Date.AddDays(-TrendDays) && o.Date <= w.Date).Average(o => o.Kg)))
+            .ToList();
+
+        var latest = await upToEnd.OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
+        async Task<int?> ChangeSince(int daysBack)
+        {
+            if (latest is null) return null;
+            var limit = latest.Date.AddDays(-daysBack);
+            var before = await upToEnd.Where(w => w.Date <= limit).OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
+            return before is null ? null : latest.Kg - before.Kg;
+        }
+
+        return new WeightStatsDto(
+            start,
+            end,
+            latest is null ? null : new WeightDto(latest.Date, latest.Kg),
+            await ChangeSince(7),
+            await ChangeSince(30),
+            points.Count > 0 ? points.Min(p => p.Kg) : null,
+            points.Count > 0 ? points.Max(p => p.Kg) : null,
+            points.Count > 0 ? points.Average(p => p.Kg) : null,
+            targetKg,
+            latest is not null && targetKg is { } t ? latest.Kg - t : null,
+            points);
+    }
+}

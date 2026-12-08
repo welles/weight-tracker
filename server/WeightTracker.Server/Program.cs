@@ -20,6 +20,7 @@ builder.Services.AddDbContextFactory<AppDbContext>(o =>
     o.UseSqlite(builder.Configuration.GetConnectionString("Default") ?? "Data Source=/data/weight-tracker.db"));
 builder.Services.AddSingleton<ChangeNotifier>();
 builder.Services.AddSingleton<SettingsService>();
+builder.Services.AddSingleton<WeightService>();
 builder.Services.AddSingleton<AndroidApp>();
 builder.Services.AddCloudflareAccess(builder.Configuration);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);

@@ -7,6 +7,8 @@ public sealed record MetaDto(string Version, string? Commit, AndroidAppInfo? App
 
 public sealed record ErrorDto(string Error);
 
+public sealed record WeightBody(int Kg);
+
 /// <summary>
 /// The JSON API of the Android app under <c>/api/v1</c>, behind Cloudflare Access like the web app. Dates are
 /// <c>yyyy-MM-dd</c> in the user's local calendar; the client decides what "today" is.
@@ -39,6 +41,15 @@ public static class ApiEndpoints
 
         api.MapGet("/settings", (SettingsService settings, CancellationToken ct) => settings.GetAsync(ct));
         api.MapPut("/settings", (SettingsDto body, SettingsService settings, CancellationToken ct) => settings.UpdateAsync(body, ct));
+
+        api.MapGet("/weights", (DateOnly from, DateOnly to, WeightService weights, CancellationToken ct) => weights.ListAsync(from, to, ct));
+        api.MapPut("/weights/{date}", (DateOnly date, WeightBody body, WeightService weights, CancellationToken ct) =>
+            weights.SetAsync(date, body.Kg, ct));
+        api.MapDelete("/weights/{date}", async (DateOnly date, WeightService weights, CancellationToken ct) =>
+            await weights.DeleteAsync(date, ct) ? Results.NoContent() : Results.NotFound());
+        // days: 30, 90, 365 … or 0 for everything; to: the client's today.
+        api.MapGet("/weights/stats", async (int days, DateOnly? to, WeightService weights, SettingsService settings, CancellationToken ct) =>
+            await weights.StatsAsync(days, to, (await settings.GetAsync(ct)).TargetWeightKg, ct));
 
         return api;
     }
