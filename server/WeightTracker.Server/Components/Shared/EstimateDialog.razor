@@ -150,9 +150,9 @@
                         : "Die übrigen Fotos wurden weggelassen.");
                     break;
                 }
-                if (await ReadPhotoAsync(files[i]) is { } problem)
+                if (await ReadPhotoAsync(files[i]) is ({ } problem, var slow))
                 {
-                    failures++;
+                    if (slow) failures++;
                     problems.Add(problem);
                     _error = string.Join(" ", problems);
                 }
@@ -169,12 +169,12 @@
         }
     }
 
-    /// <returns>Why the photo was not added, or null.</returns>
-    private async Task<string?> ReadPhotoAsync(IBrowserFile file)
+    /// <returns>Why the photo was not added (null if it was), and whether finding out took time.</returns>
+    private async Task<(string? Problem, bool Slow)> ReadPhotoAsync(IBrowserFile file)
     {
         // Some Android pickers send no type; HEIC works where the browser can draw it (Safari).
         if (file.ContentType is { Length: > 0 } type && !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-            return $"„{file.Name}“ ist kein Foto.";
+            return ($"„{file.Name}“ ist kein Foto.", false);
         IBrowserFile scaled, preview;
         try
         {
@@ -187,19 +187,19 @@
         catch (Exception e) when (e is InvalidOperationException or JSException or TimeoutException)
         {
             Log.LogInformation(e, "Photo could not be decoded");
-            return $"„{file.Name}“ konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.";
+            return ($"„{file.Name}“ konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.", true);
         }
         try
         {
             var data = await ReadAsync(scaled);
             var thumbnail = await ReadAsync(preview);
             _photos.Add(new Photo(Convert.ToBase64String(data), $"data:image/jpeg;base64,{Convert.ToBase64String(thumbnail)}"));
-            return null;
+            return (null, false);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
         {
             Log.LogInformation(e, "Photo upload failed");
-            return $"„{file.Name}“ konnte nicht hochgeladen werden. Bitte noch einmal versuchen.";
+            return ($"„{file.Name}“ konnte nicht hochgeladen werden. Bitte noch einmal versuchen.", true);
         }
     }
 

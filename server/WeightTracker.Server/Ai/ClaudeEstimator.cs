@@ -165,12 +165,13 @@ public sealed class ClaudeEstimator(
         }
     }
 
-    /// <summary>
-    /// One request, retried once after a second on a server or connection error. A rate limit (429) is not waited out:
-    /// the user gets "ausgelastet" right away instead of a spinner until the deadline.
-    /// </summary>
     /// <summary>Whether a second request has a chance: without it, it would just run out of time, billed twice.</summary>
     private bool TimeLeft(System.Diagnostics.Stopwatch started) => started.Elapsed < _budget - TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// One request, retried once after a second on a server or connection error (also one dropped while the answer is
+    /// read). A rate limit (429) is not waited out: the user gets "ausgelastet" right away instead of a spinner.
+    /// </summary>
 
     private async Task<BetaMessage> CreateAsync(MessageCreateParams parameters, System.Diagnostics.Stopwatch started, CancellationToken ct)
     {
@@ -179,7 +180,7 @@ public sealed class ClaudeEstimator(
             return await _client.Value.Beta.Messages.Create(parameters, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && TimeLeft(started)
-                                  && e is Anthropic5xxException or AnthropicOverloadedException or AnthropicIOException or HttpRequestException)
+                                  && e is Anthropic5xxException or AnthropicOverloadedException or AnthropicIOException or HttpRequestException or IOException)
         {
             log.LogInformation(e, "Claude request failed; trying once more");
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
@@ -245,7 +246,7 @@ public sealed class ClaudeEstimator(
                 log.LogWarning(e, "Claude API busy ({Type})", type);
                 return new EstimateException("Die KI ist gerade ausgelastet. Bitte gleich noch einmal versuchen.", e,
                     StatusCodes.Status503ServiceUnavailable);
-            case null when e is AnthropicInvalidDataException || e is not (AnthropicException or HttpRequestException or TaskCanceledException):
+            case null when e is AnthropicInvalidDataException || e is not (AnthropicException or HttpRequestException or IOException or TaskCanceledException):
                 log.LogError(e, "Unreadable Claude API answer");
                 return new EstimateException("Die Antwort der KI war unlesbar. Bitte noch einmal versuchen.", e);
             default:
