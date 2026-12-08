@@ -1,0 +1,40 @@
+using WeightTracker.Server.Services;
+
+namespace WeightTracker.Server.Ai;
+
+/// <summary>A photo of the dish or its packaging, base64 encoded.</summary>
+public sealed record EstimateImage(string Data);
+
+/// <summary>A follow-up question of the AI with the user's answer.</summary>
+public sealed record QuestionAnswer(string Question, string Answer);
+
+/// <summary>
+/// What the AI estimates from: a description and/or photos. A later round repeats them and adds the answers to the AI's
+/// questions or a correction of the previous proposal; then the AI asks nothing more. The server keeps no state between
+/// rounds.
+/// </summary>
+public sealed record EstimateRequest(
+    string? Description,
+    IReadOnlyList<EstimateImage>? Images = null,
+    IReadOnlyList<QuestionAnswer>? Answers = null,
+    EstimateDto? Previous = null,
+    string? Correction = null);
+
+/// <summary>The AI's proposal for a dish; with up to two questions whose answers would improve it noticeably.</summary>
+/// <param name="HealthScore">1 (unhealthy) … 5 (optimal).</param>
+/// <param name="Basis">What the estimate rests on: portion, assumptions, sources.</param>
+public sealed record EstimateDto(IReadOnlyList<string> Questions, string Title, int Calories, int HealthScore, string HealthReason, string Basis);
+
+/// <summary>The estimate failed; the message is meant for the user.</summary>
+public sealed class EstimateException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Estimates the calories and health of a dish.</summary>
+public interface IMealEstimator
+{
+    /// <summary>False without an API key; the web app and the app then only offer entering dishes by hand.</summary>
+    bool Available { get; }
+
+    /// <exception cref="ValidationException">Invalid request.</exception>
+    /// <exception cref="EstimateException">The AI failed.</exception>
+    Task<EstimateDto> EstimateAsync(EstimateRequest request, CancellationToken ct = default);
+}

@@ -1,0 +1,54 @@
+using WeightTracker.Server.Services;
+
+namespace WeightTracker.Server.Ai;
+
+public static class EstimateValidation
+{
+    public const int MaxImages = 3;
+    /// <summary>The API's limit per image; clients scale photos down to about 1600 px, far below.</summary>
+    public const int MaxImageBytes = 5 * 1024 * 1024;
+    public const int MaxDescriptionLength = 2000;
+    public const int MaxAnswerLength = 500;
+    public const int MaxQuestions = 2;
+
+    public sealed record CheckedImage(string Data, string MediaType);
+
+    /// <summary>Checks the request; the images with their type, recognised by their content.</summary>
+    /// <exception cref="ValidationException">Nothing to estimate from, too much or an unsupported image.</exception>
+    public static IReadOnlyList<CheckedImage> Validate(EstimateRequest request)
+    {
+        var images = request.Images ?? [];
+        if (string.IsNullOrWhiteSpace(request.Description) && images.Count == 0)
+            throw new ValidationException("Bitte das Gericht beschreiben oder ein Foto hinzufügen.");
+        if (request.Description?.Length > MaxDescriptionLength) throw new ValidationException("Die Beschreibung ist zu lang.");
+        if (images.Count > MaxImages) throw new ValidationException($"Höchstens {MaxImages} Fotos.");
+        if (request.Answers?.Count > MaxQuestions || request.Answers?.Any(a => a.Question?.Length > MaxAnswerLength || a.Answer?.Length > MaxAnswerLength) == true)
+            throw new ValidationException("Die Antworten sind zu lang.");
+        if (request.Correction?.Length > MaxAnswerLength) throw new ValidationException("Die Korrektur ist zu lang.");
+        if (request.Previous is { } p && (p.Title?.Length > 500 || p.Basis?.Length > 4000 || p.HealthReason?.Length > 4000))
+            throw new ValidationException("Ungültiger vorheriger Vorschlag.");
+
+        return images.Select(image =>
+        {
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(image.Data ?? "");
+            }
+            catch (FormatException)
+            {
+                throw new ValidationException("Ein Foto ist beschädigt.");
+            }
+            if (bytes.Length > MaxImageBytes) throw new ValidationException("Ein Foto ist zu groß (höchstens 5 MB).");
+            var type = MediaType(bytes) ?? throw new ValidationException("Fotos müssen JPEG, PNG, WebP oder GIF sein.");
+            return new CheckedImage(image.Data!, type);
+        }).ToList();
+    }
+
+    private static string? MediaType(ReadOnlySpan<byte> b) =>
+        b.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "image/jpeg"
+        : b.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? "image/png"
+        : b.StartsWith("GIF8"u8) ? "image/gif"
+        : b.Length >= 12 && b[..4].SequenceEqual("RIFF"u8) && b[8..12].SequenceEqual("WEBP"u8) ? "image/webp"
+        : null;
+}

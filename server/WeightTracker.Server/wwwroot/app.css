@@ -114,3 +114,9 @@ html, body { margin: 0; }
 .wt-chart-weight { fill: none; stroke: var(--mud-palette-secondary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .wt-chart-weight-dot { fill: var(--mud-palette-secondary); }
 .wt-chart-kg-label { fill: var(--mud-palette-secondary); }
+
+.wt-estimating { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 0; text-align: center; }
+.wt-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.wt-photo { position: relative; width: 72px; height: 72px; }
+.wt-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
+.wt-photo-remove { position: absolute !important; top: -8px; right: -8px; background: var(--mud-palette-surface) !important; }
