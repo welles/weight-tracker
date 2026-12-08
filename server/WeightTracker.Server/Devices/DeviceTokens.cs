@@ -45,20 +45,28 @@ public static class DeviceEndpoints
     /// <summary>Not part of the API: only the owner in the browser gets a device's credentials, never another device.</summary>
     public static void MapDeviceEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/devices/{name}/setup.json", (string name, HttpContext http, DeviceTokens devices) =>
-            Setup(name, http, devices) is { } json ? Results.Text(json, "application/json") : Results.NotFound())
+        app.MapGet("/devices/{name}/setup.json", (string name, HttpContext http, DeviceTokens devices, IConfiguration config) =>
+            Setup(name, http, devices, config) is { } json ? Results.Text(json, "application/json") : Results.NotFound())
             .ExcludeFromDescription();
-        app.MapGet("/devices/{name}/qr.svg", (string name, HttpContext http, DeviceTokens devices) =>
-            Setup(name, http, devices) is { } json ? Results.Text(DeviceTokens.QrSvg(json), "image/svg+xml") : Results.NotFound())
+        app.MapGet("/devices/{name}/qr.svg", (string name, HttpContext http, DeviceTokens devices, IConfiguration config) =>
+            Setup(name, http, devices, config) is { } json ? Results.Text(DeviceTokens.QrSvg(json), "image/svg+xml") : Results.NotFound())
             .ExcludeFromDescription();
     }
 
-    private static string? Setup(string name, HttpContext http, DeviceTokens devices)
+    /// <summary>
+    /// The address the phone sends its token to: <c>WeightTracker:PublicUrl</c> (https://weight.welles.app), not the
+    /// request's forwarded host and scheme, which a tunnel setting or a header could change. Unset only locally.
+    /// </summary>
+    public const string PublicUrlKey = "WeightTracker:PublicUrl";
+
+    private static string? Setup(string name, HttpContext http, DeviceTokens devices, IConfiguration config)
     {
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        http.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
         http.Response.Headers.XContentTypeOptions = "nosniff";
         if (!http.IsPerson() || devices.Get(name) is not { } token) return null;
-        return DeviceTokens.SetupJson($"{http.Request.Scheme}://{http.Request.Host}", token);
+        var url = config[PublicUrlKey] is { Length: > 0 } configured ? configured.TrimEnd('/') : $"{http.Request.Scheme}://{http.Request.Host}";
+        return DeviceTokens.SetupJson(url, token);
     }
 }
