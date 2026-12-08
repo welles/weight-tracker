@@ -57,29 +57,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - name: Version
         id: version
-        # versionCode: commits that changed android/ (always grows on main); versionName: the last of them.
+        # versionCode: commits that changed android/ (always grows on main; --full-history so that no merge shape makes
+        # it shrink); versionName: the last of them.
         run: |
-          echo "code=$(git rev-list --count HEAD -- .)" >> "$GITHUB_OUTPUT"
+          echo "code=$(git rev-list --count --full-history HEAD -- .)" >> "$GITHUB_OUTPUT"
           echo "name=$(git log -1 --format=%h -- .)" >> "$GITHUB_OUTPUT"
       - name: Signing key
         id: sign
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          # Pull requests get no signed APK: it would be a release-signed build of unreviewed code.
-          if [ -n "$KEYSTORE" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+          # Only main gets a signed APK: elsewhere it would be a release-signed build of unreviewed code.
+          if [ -n "$KEYSTORE" ] && [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "WT_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::No signing key (pull request, or ANDROID_KEYSTORE_BASE64 not set); the APK is built but not signed or shipped."
+            echo "::notice::No signing key (not main, or ANDROID_KEYSTORE_BASE64 not set); the APK is built but not signed or shipped."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Test, lint and build
         env:
-          WT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          WT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          WT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          WT_KEYSTORE_PASSWORD: ${{ steps.sign.outputs.signed == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          WT_KEY_ALIAS: ${{ steps.sign.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+          WT_KEY_PASSWORD: ${{ steps.sign.outputs.signed == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: >
