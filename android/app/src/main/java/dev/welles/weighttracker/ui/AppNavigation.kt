@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -144,7 +145,7 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
                 }
                 composable(Routes.ESTIMATE) { backStack ->
                     val date = backStack.arguments?.getString("date")?.let(LocalDate::parse) ?: LocalDate.now()
-                    val vm = viewModel { EstimateViewModel(container.api, date) }
+                    val vm = viewModel { EstimateViewModel(container.api, date, createSavedStateHandle()) }
                     EstimateScreen(
                         vm,
                         onClose = { nav.popBackStack() },

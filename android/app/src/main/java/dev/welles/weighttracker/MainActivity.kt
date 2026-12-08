@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import dev.welles.weighttracker.estimate.sweepPhotos
 import dev.welles.weighttracker.ui.AppNavigation
 import dev.welles.weighttracker.ui.WeightTrackerTheme
 
@@ -16,6 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as WeightTrackerApp).container
+        if (savedInstanceState == null) sweepPhotos(this)
         // HOOK(notifications): the reminder's "enter weight" action opens the app here with an intent extra; read it
         // and open the weight entry of today.
         setContent {
