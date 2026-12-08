@@ -1,0 +1,33 @@
+html, body { margin: 0; }
+
+.wt-appbar { border-bottom: 1px solid var(--mud-palette-lines-default); }
+.wt-title { font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+
+.wt-nav { display: flex; gap: 2px; }
+.wt-nav-item {
+    display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+    color: var(--mud-palette-text-secondary); text-decoration: none; font-size: 0.9rem;
+}
+.wt-nav-item:hover { background: var(--mud-palette-action-default-hover); }
+.wt-nav-item.active { color: var(--mud-palette-primary); background: color-mix(in srgb, var(--mud-palette-primary) 12%, transparent); }
+@media (max-width: 720px) {
+    .wt-nav-item span { display: none; }
+    .wt-nav-item { padding: 8px; }
+}
+
+.wt-page { max-width: 760px; margin: 0 auto; padding: 16px; }
+.wt-card { padding: 16px; margin-bottom: 16px; border: 1px solid var(--mud-palette-lines-default); }
+.wt-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 16px; text-align: center; }
+
+/* Reconnect banner (blazor.web.js sets components-reconnect-show / -retrying / -failed) */
+.wt-reconnect {
+    display: none; position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2000;
+    align-items: center; gap: 12px; padding: 8px 16px; border-radius: 999px;
+    background: var(--mud-palette-dark, #333); color: #fff; font-size: 0.9rem;
+}
+.wt-reconnect.components-reconnect-show, .wt-reconnect.components-reconnect-retrying, .wt-reconnect.components-reconnect-failed { display: flex; }
+.wt-reconnect span, .wt-reconnect button { display: none; }
+.wt-reconnect.components-reconnect-show .wt-reconnect-retrying,
+.wt-reconnect.components-reconnect-retrying .wt-reconnect-retrying,
+.wt-reconnect.components-reconnect-failed .wt-reconnect-failed { display: inline; }
+.wt-reconnect button { background: none; border: 0; color: inherit; font-weight: 600; cursor: pointer; }
