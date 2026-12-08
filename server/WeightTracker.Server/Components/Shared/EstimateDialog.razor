@@ -67,8 +67,10 @@
                 @for (var i = 0; i < _estimate.Questions.Count; i++)
                 {
                     var index = i;
-                    <MudTextField @bind-Value="_answers[index]" Label="@_estimate.Questions[index]" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                  MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-2" />
+                    @* The question as text, not as label: labels are cut off after one line. *@
+                    <MudText Typo="Typo.body2" Class="mt-3">@_estimate.Questions[index]</MudText>
+                    <MudTextField @bind-Value="_answers[index]" Placeholder="Antwort" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-1" />
                 }
                 <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-2"
                            OnClick="RefineAsync" Disabled="@(_answers.All(string.IsNullOrWhiteSpace))">Mit Antworten neu schätzen</MudButton>
