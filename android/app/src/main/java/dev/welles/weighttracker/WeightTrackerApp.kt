@@ -1,6 +1,7 @@
 package dev.welles.weighttracker
 
 import android.app.Application
+import android.util.Log
 import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.CredentialStore
 import dev.welles.weighttracker.data.Meta
@@ -8,6 +9,7 @@ import dev.welles.weighttracker.data.ServerConfig
 import dev.welles.weighttracker.data.WeightTrackerApi
 import dev.welles.weighttracker.notify.Notifications
 import dev.welles.weighttracker.update.Updater
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +21,13 @@ import kotlinx.coroutines.launch
 
 /** Everything the screens share, created once (no DI framework needed for one app). */
 class AppContainer(app: Application) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /**
+     * Lives as long as the app. Receivers, workers and the notifications launch into it from the background, where an
+     * unexpected error (storage, a revoked permission) must not take the process down: it is logged.
+     */
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("WeightTracker", "Background work failed", e) },
+    )
     private val credentials = CredentialStore(app)
 
     private val _config = MutableStateFlow<ServerConfig?>(null)
