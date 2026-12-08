@@ -2,6 +2,7 @@ package dev.welles.weighttracker.data
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -10,6 +11,7 @@ import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -37,9 +39,17 @@ class CredentialStore(private val context: Context) {
             .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
     }
 
-    /** The saved connection; null before the setup, or when it cannot be decrypted any more (then set up again). */
+    /**
+     * The saved connection; null before the setup, or when it cannot be read or decrypted any more (then set up again
+     * rather than fail on every start).
+     */
     suspend fun load(): ServerConfig? = withContext(Dispatchers.IO) {
-        val encrypted = context.credentialsStore.data.first()[key] ?: return@withContext null
+        val encrypted = try {
+            context.credentialsStore.data.first()[key]
+        } catch (e: IOException) {
+            Log.w("CredentialStore", "Saved connection unreadable", e)
+            null
+        } ?: return@withContext null
         runCatching {
             val plain = aead.decrypt(Base64.decode(encrypted, Base64.NO_WRAP), ASSOCIATED)
             json.decodeFromString(ServerConfig.serializer(), plain.decodeToString())

@@ -95,6 +95,12 @@ class SetupViewModel(private val container: AppContainer) : BaseViewModel() {
                 _error.value = e.message
             } catch (_: GeneralSecurityException) {
                 _error.value = "Die Zugangsdaten konnten nicht sicher gespeichert werden."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The storage (DataStore, Keystore) failed otherwise: a message rather than a crash.
+                Log.w("Setup", "Connection could not be saved", e)
+                _error.value = "Die Zugangsdaten konnten nicht gespeichert werden."
             } finally {
                 _busy.value = false
             }
