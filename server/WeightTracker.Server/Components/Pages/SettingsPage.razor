@@ -2,6 +2,8 @@
 @inject SettingsService Settings
 @inject AndroidApp Android
 @inject ISnackbar Snackbar
+@inject WeightTracker.Server.Devices.DeviceTokens Devices
+@inject IDialogService Dialogs
 
 <PageTitle>Einstellungen · Weight Tracker</PageTitle>
 
@@ -12,10 +14,9 @@
     <MudPaper Class="wt-card" Elevation="0">
         <MudText Typo="Typo.subtitle1" Class="mb-2">Ziele</MudText>
         <MudNumericField T="int" @bind-Value="_goal" Label="Tageskalorienziel" Adornment="Adornment.End" AdornmentText="kcal"
-                         Min="WeightTracker.Server.Data.Limits.MinCalorieGoal" Max="WeightTracker.Server.Data.Limits.MaxCalorieGoal" Step="50"
+                         Step="50"
                          Variant="Variant.Outlined" Class="mb-3" />
         <MudNumericField T="int?" @bind-Value="_targetWeight" Label="Zielgewicht (optional)" Adornment="Adornment.End" AdornmentText="kg"
-                         Min="WeightTracker.Server.Data.Limits.MinKg" Max="WeightTracker.Server.Data.Limits.MaxKg"
                          Clearable="true" Variant="Variant.Outlined" Class="mb-3" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving">Speichern</MudButton>
     </MudPaper>
@@ -34,6 +35,20 @@
         <MudText Typo="Typo.body2" Color="Color.Secondary">Dieser Server bringt keine App mit (lokaler Build).</MudText>
     }
 </MudPaper>
+
+@if (Devices.Names is { Count: > 0 } devices)
+{
+    <MudPaper Class="wt-card wt-list" Elevation="0">
+        <MudText Typo="Typo.subtitle1" Class="px-4 pt-3 pb-1">Geräte verbinden</MudText>
+        @foreach (var device in devices)
+        {
+            <button type="button" class="wt-list-row" @onclick="() => DeviceQrDialog.ShowAsync(Dialogs, device)">
+                <span class="d-flex align-center gap-3"><MudIcon Icon="@Icons.Material.Outlined.Smartphone" />@device</span>
+                <MudIcon Icon="@Icons.Material.Outlined.QrCode2" Color="Color.Secondary" />
+            </button>
+        }
+    </MudPaper>
+}
 
 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-4">Server @AppVersion.Display</MudText>
 
