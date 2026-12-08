@@ -1,0 +1,99 @@
+@page "/calendar"
+@page "/calendar/{Year:int}/{Month:int}"
+@implements IDisposable
+@inject MealService Meals
+@inject ChangeNotifier Changes
+@inject Clock Clock
+@inject NavigationManager Navigation
+
+<PageTitle>Kalender · Weight Tracker</PageTitle>
+
+<div class="wt-day-header">
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Vorheriger Monat" Href="@MonthHref(_first.AddMonths(-1))"
+                   Disabled="@(_first <= WeightTracker.Server.Data.Limits.MinDate)" />
+    <MudText Typo="Typo.h6" HtmlTag="h1">@_first.ToString("MMMM yyyy", Format.German)</MudText>
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Nächster Monat" Href="@MonthHref(_first.AddMonths(1))"
+                   Disabled="@(_first.AddMonths(1) > Clock.Today)" />
+</div>
+
+@if (_calendar is { } cal)
+{
+    <div class="wt-calendar" role="grid">
+        @foreach (var name in DayNames)
+        {
+            <div class="wt-cal-head" role="columnheader">@name</div>
+        }
+        @for (var i = 0; i < Offset; i++)
+        {
+            <div></div>
+        }
+        @for (var d = _first; d.Month == _first.Month; d = d.AddDays(1))
+        {
+            var day = _days.GetValueOrDefault(d);
+            <a href="@DayHref(d)" class="@CellClass(d)" role="gridcell" aria-label="@Format.Long(d)">
+                <span class="wt-cal-num">@d.Day</span>
+                @if (day is { MealCount: > 0 })
+                {
+                    <span class="wt-cal-kcal @(day.Exceeded ? "wt-bad" : "")">@Format.Number(day.TotalCalories)</span>
+                    <HealthSmiley Score="day.AverageScore" Size="Size.Small" />
+                }
+                @if (day?.WeightKg is { } kg)
+                {
+                    <span class="wt-cal-kg">@kg kg</span>
+                }
+            </a>
+        }
+    </div>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
+        Kalorien je Tag (rot: über dem Ziel von @Format.Number(cal.Goal) kcal), mittlere Bewertung und Gewicht
+    </MudText>
+}
+
+@code {
+    private static readonly string[] DayNames = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+    [Parameter] public int? Year { get; set; }
+    [Parameter] public int? Month { get; set; }
+
+    private DateOnly _first;
+    private CalendarDto? _calendar;
+    private Dictionary<DateOnly, CalendarDayDto> _days = [];
+
+    private int Offset => ((int)_first.DayOfWeek + 6) % 7;
+
+    private string MonthHref(DateOnly d) => $"/calendar/{d.Year}/{d.Month}";
+
+    private string DayHref(DateOnly d) => d == Clock.Today ? "/" : $"/day/{d:yyyy-MM-dd}";
+
+    private string CellClass(DateOnly d) =>
+        "wt-cal-day" + (d == Clock.Today ? " wt-cal-today" : "") + (d > Clock.Today ? " wt-cal-future" : "");
+
+    protected override void OnInitialized() => Changes.Changed += OnChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var today = Clock.Today;
+        if (Year is null || Month is null) _first = new DateOnly(today.Year, today.Month, 1);
+        else if (Year is >= 2000 and <= 2200 && Month is >= 1 and <= 12) _first = new DateOnly(Year.Value, Month.Value, 1);
+        else
+        {
+            Navigation.NavigateTo("/calendar", replace: true);
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _calendar = await Meals.MonthAsync(_first.Year, _first.Month);
+        _days = _calendar.Days.ToDictionary(d => d.Date);
+    }
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Changes.Changed -= OnChanged;
+}

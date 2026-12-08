@@ -1,0 +1,154 @@
+using Microsoft.EntityFrameworkCore;
+using WeightTracker.Server.Data;
+
+namespace WeightTracker.Server.Services;
+
+/// <summary>A dish of a day.</summary>
+/// <param name="HealthScore">1 (bad) … 5 (optimal); null for a dish entered by hand.</param>
+public sealed record MealDto(int Id, DateOnly Date, string Title, int Calories, int? HealthScore, string? HealthReason);
+
+/// <summary>What is written for a new dish or an edited one.</summary>
+public sealed record MealInput(DateOnly Date, string Title, int Calories, int? HealthScore = null, string? HealthReason = null);
+
+/// <summary>A day: its dishes in the order they were entered, their sum, the mean health score and the weight.</summary>
+/// <param name="AverageScore">Mean of the dishes' scores; null without a scored dish.</param>
+/// <param name="Exceeded">The sum is above the goal.</param>
+public sealed record DayDto(
+    DateOnly Date, IReadOnlyList<MealDto> Meals, int TotalCalories, double? AverageScore, int Goal, bool Exceeded, int? WeightKg);
+
+/// <summary>A day of the calendar; only days with a dish or a weight.</summary>
+public sealed record CalendarDayDto(DateOnly Date, int TotalCalories, int MealCount, double? AverageScore, bool Exceeded, int? WeightKg);
+
+public sealed record CalendarDto(int Year, int Month, int Goal, IReadOnlyList<CalendarDayDto> Days);
+
+/// <summary>A calendar week (Monday to Sunday) for "calories vs. weight".</summary>
+/// <param name="AverageCalories">Mean calories per day over the days with at least one dish; null without one.</param>
+/// <param name="AverageWeight">Mean of the week's weights; null without one.</param>
+public sealed record WeekDto(DateOnly Start, double? AverageCalories, int DaysWithMeals, double? AverageWeight);
+
+public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock, SettingsService settings, ChangeNotifier changes)
+{
+    public async Task<DayDto> DayAsync(DateOnly date, CancellationToken ct = default)
+    {
+        var goal = (await settings.GetAsync(ct)).DailyCalorieGoal;
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var meals = await ctx.Meals.AsNoTracking().Where(m => m.Date == date).OrderBy(m => m.Id).Select(m => ToDto(m)).ToListAsync(ct);
+        var weight = await ctx.Weights.AsNoTracking().Where(w => w.Date == date).Select(w => (int?)w.Kg).SingleOrDefaultAsync(ct);
+        var total = meals.Sum(m => m.Calories);
+        return new DayDto(date, meals, total, Average(meals.Select(m => m.HealthScore)), goal, total > goal, weight);
+    }
+
+    public async Task<MealDto?> GetAsync(int id, CancellationToken ct = default)
+    {
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        return await ctx.Meals.AsNoTracking().Where(m => m.Id == id).Select(m => ToDto(m)).SingleOrDefaultAsync(ct);
+    }
+
+    /// <exception cref="ValidationException">Invalid title, calories, score or day.</exception>
+    public async Task<MealDto> AddAsync(MealInput input, CancellationToken ct = default)
+    {
+        var meal = new Meal();
+        Apply(Validate(input), meal);
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        ctx.Meals.Add(meal);
+        await ctx.SaveChangesAsync(ct);
+        changes.Notify();
+        return ToDto(meal);
+    }
+
+    /// <returns>Null if there is no such dish.</returns>
+    /// <exception cref="ValidationException">Invalid title, calories, score or day.</exception>
+    public async Task<MealDto?> UpdateAsync(int id, MealInput input, CancellationToken ct = default)
+    {
+        Validate(input);
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var meal = await ctx.Meals.FindAsync([id], ct);
+        if (meal is null) return null;
+        Apply(input, meal);
+        await ctx.SaveChangesAsync(ct);
+        changes.Notify();
+        return ToDto(meal);
+    }
+
+    public async Task<bool> DeleteAsync(int id, CancellationToken ct = default)
+    {
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var deleted = await ctx.Meals.Where(m => m.Id == id).ExecuteDeleteAsync(ct) > 0;
+        if (deleted) changes.Notify();
+        return deleted;
+    }
+
+    /// <exception cref="ValidationException">No valid month.</exception>
+    public async Task<CalendarDto> MonthAsync(int year, int month, CancellationToken ct = default)
+    {
+        if (year is < 2000 or > 2200 || month is < 1 or > 12) throw new ValidationException("Ungültiger Monat.");
+        var first = new DateOnly(year, month, 1);
+        var last = first.AddMonths(1).AddDays(-1);
+        var goal = (await settings.GetAsync(ct)).DailyCalorieGoal;
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var meals = await ctx.Meals.AsNoTracking().Where(m => m.Date >= first && m.Date <= last)
+            .Select(m => new { m.Date, m.Calories, m.HealthScore }).ToListAsync(ct);
+        var weights = await ctx.Weights.AsNoTracking().Where(w => w.Date >= first && w.Date <= last).ToDictionaryAsync(w => w.Date, w => w.Kg, ct);
+        var byDay = meals.GroupBy(m => m.Date).ToDictionary(g => g.Key, g => g.ToList());
+        var days = byDay.Keys.Union(weights.Keys).Order().Select(d =>
+        {
+            var dayMeals = byDay.GetValueOrDefault(d) ?? [];
+            var total = dayMeals.Sum(m => m.Calories);
+            return new CalendarDayDto(d, total, dayMeals.Count, Average(dayMeals.Select(m => m.HealthScore)), total > goal,
+                weights.TryGetValue(d, out var kg) ? kg : null);
+        }).ToList();
+        return new CalendarDto(year, month, goal, days);
+    }
+
+    /// <summary>The last <paramref name="count"/> calendar weeks up to the one of <paramref name="to"/>, oldest first.</summary>
+    public async Task<IReadOnlyList<WeekDto>> WeeksAsync(int count, DateOnly? to, CancellationToken ct = default)
+    {
+        if (count is < 1 or > 260) throw new ValidationException("Ungültige Anzahl Wochen.");
+        var end = to ?? clock.Today;
+        clock.EnsureValidDay(end);
+        var lastMonday = end.AddDays(-(((int)end.DayOfWeek + 6) % 7));
+        var start = lastMonday.AddDays(-7 * (count - 1));
+        var until = lastMonday.AddDays(6);
+        await using var ctx = await db.CreateDbContextAsync(ct);
+        var calories = await ctx.Meals.AsNoTracking().Where(m => m.Date >= start && m.Date <= until)
+            .GroupBy(m => m.Date).Select(g => new { Date = g.Key, Total = g.Sum(m => m.Calories) }).ToListAsync(ct);
+        var weights = await ctx.Weights.AsNoTracking().Where(w => w.Date >= start && w.Date <= until).ToListAsync(ct);
+        return Enumerable.Range(0, count).Select(i =>
+        {
+            var from = start.AddDays(7 * i);
+            var to7 = from.AddDays(6);
+            var days = calories.Where(c => c.Date >= from && c.Date <= to7).ToList();
+            var kgs = weights.Where(w => w.Date >= from && w.Date <= to7).ToList();
+            return new WeekDto(from, days.Count > 0 ? days.Average(d => d.Total) : null, days.Count, kgs.Count > 0 ? kgs.Average(w => w.Kg) : null);
+        }).ToList();
+    }
+
+    private MealInput Validate(MealInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Title)) throw new ValidationException("Der Titel fehlt.");
+        if (input.Title.Trim().Length > Limits.TitleLength) throw new ValidationException($"Der Titel darf höchstens {Limits.TitleLength} Zeichen haben.");
+        if (input.Calories is < 0 or > Limits.MaxCalories)
+            throw new ValidationException($"Die Kalorien müssen zwischen 0 und {Limits.MaxCalories} liegen.");
+        if (input.HealthScore is < 1 or > 5) throw new ValidationException("Die Bewertung muss zwischen 1 und 5 liegen.");
+        if (input.HealthReason?.Length > Limits.ReasonLength) throw new ValidationException("Die Begründung ist zu lang.");
+        clock.EnsureValidDay(input.Date);
+        return input;
+    }
+
+    private static void Apply(MealInput input, Meal meal)
+    {
+        meal.Date = input.Date;
+        meal.Title = input.Title.Trim();
+        meal.Calories = input.Calories;
+        meal.HealthScore = input.HealthScore;
+        meal.HealthReason = input.HealthScore is null ? null : input.HealthReason?.Trim();
+    }
+
+    private static double? Average(IEnumerable<int?> scores)
+    {
+        var values = scores.OfType<int>().ToList();
+        return values.Count > 0 ? values.Average() : null;
+    }
+
+    private static MealDto ToDto(Meal m) => new(m.Id, m.Date, m.Title, m.Calories, m.HealthScore, m.HealthReason);
+}

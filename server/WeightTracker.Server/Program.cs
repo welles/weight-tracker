@@ -23,6 +23,7 @@ builder.Services.AddDbContextFactory<AppDbContext>(o =>
 builder.Services.AddSingleton<ChangeNotifier>();
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<WeightService>();
+builder.Services.AddSingleton<MealService>();
 builder.Services.AddSingleton<AndroidApp>();
 builder.Services.AddCloudflareAccess(builder.Configuration);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);

@@ -20,12 +20,15 @@ public sealed class WebAppTests : IAsyncLifetime
 
     [Theory]
     [InlineData("/", "Heute")]
+    [InlineData("/day/2026-03-01", "Sonntag, 1. März 2026")]
+    [InlineData("/calendar/2026/3", "März 2026")]
+    [InlineData("/weight", "Kalorien vs. Gewicht")]
     [InlineData("/settings", "Tageskalorienziel")]
     public async Task Page_renders(string path, string text)
     {
         var response = await _http.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(text, await response.Content.ReadAsStringAsync());
+        Assert.Contains(text, WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync()));
     }
 
     [Fact]

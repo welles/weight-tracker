@@ -1,0 +1,97 @@
+@* Calories vs. weight per calendar week: bars of the mean calories per day (left axis, goal dashed), the mean weight as a line (right axis). *@
+
+@if (Weeks.All(w => w.AverageCalories is null && w.AverageWeight is null))
+{
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="wt-chart-empty">Keine Einträge in diesem Zeitraum.</MudText>
+}
+else
+{
+    <svg class="wt-chart" viewBox="@ViewBox" role="img" aria-label="Kalorien und Gewicht je Woche">
+        @foreach (var tick in _kcalTicks)
+        {
+            <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(YKcal(tick))" y2="@F(YKcal(tick))" class="wt-chart-grid" />
+            @Label(Left - 6, YKcal(tick) + 4, "end", "wt-chart-label", Format.Number(tick))
+        }
+        @for (var i = 0; i < Weeks.Count; i++)
+        {
+            var week = Weeks[i];
+            if (week.AverageCalories is not { } kcal) continue;
+            <rect x="@F(XCenter(i) - BarWidth / 2)" y="@F(YKcal(kcal))" width="@F(BarWidth)" height="@F(YKcal(0) - YKcal(kcal))" rx="2"
+                  class="@(kcal > Goal ? "wt-chart-bar wt-chart-bar-over" : "wt-chart-bar")">
+                <title>@($"Woche ab {Format.Short(week.Start)}: Ø {Format.Number(kcal)} kcal an {week.DaysWithMeals} Tagen")</title>
+            </rect>
+        }
+        <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(YKcal(Goal))" y2="@F(YKcal(Goal))" class="wt-chart-target" />
+        @if (_weights.Count > 0)
+        {
+            @foreach (var tick in _kgTicks)
+            {
+                @Label(Width - Right + 6, YKg(tick) + 4, "start", "wt-chart-label wt-chart-kg-label", $"{tick}")
+            }
+            <path d="@WeightPath" class="wt-chart-weight" />
+            @foreach (var (i, kg) in _weights)
+            {
+                <circle cx="@F(XCenter(i))" cy="@F(YKg(kg))" r="4" class="wt-chart-weight-dot">
+                    <title>@($"Woche ab {Format.Short(Weeks[i].Start)}: Ø {Format.Number(kg, 1)} kg")</title>
+                </circle>
+            }
+        }
+        @Label(Left, Height - 4, "start", "wt-chart-label", Format.Short(Weeks[0].Start, Years))
+        @Label(Width - Right, Height - 4, "end", "wt-chart-label", Format.Short(Weeks[^1].Start, Years))
+    </svg>
+}
+
+@code {
+    // Narrow like the weight chart, so that the labels stay readable on a phone.
+    private const double Width = 400, Height = 240, Left = 38, Right = 26, Top = 12, Bottom = 22;
+
+    /// <summary>Oldest first, at least one.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<WeekDto> Weeks { get; set; } = [];
+
+    [Parameter, EditorRequired] public int Goal { get; set; }
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static MarkupString Label(double x, double y, string anchor, string cls, string content) =>
+        new($"<text x=\"{F(x)}\" y=\"{F(y)}\" text-anchor=\"{anchor}\" class=\"{cls}\">{System.Net.WebUtility.HtmlEncode(content)}</text>");
+
+    private static string ViewBox => $"0 0 {F(Width)} {F(Height)}";
+
+    private double _kcalMax, _kgMin, _kgMax;
+    private List<int> _kcalTicks = [], _kgTicks = [];
+    private List<(int Index, double Kg)> _weights = [];
+
+    private double Slot => (Width - Left - Right) / Math.Max(1, Weeks.Count);
+
+    private double BarWidth => Math.Max(2, Slot * 0.6);
+
+    protected override void OnParametersSet()
+    {
+        if (Weeks.Count == 0) return;
+        var kcalTop = Math.Max(Goal, Weeks.Max(w => w.AverageCalories ?? 0));
+        var kcalStep = kcalTop <= 2000 ? 500 : kcalTop <= 4000 ? 1000 : 2000;
+        _kcalMax = Math.Ceiling(kcalTop * 1.05 / kcalStep) * kcalStep;
+        _kcalTicks = [];
+        for (var v = 0; v <= _kcalMax; v += kcalStep) _kcalTicks.Add(v);
+
+        _weights = Weeks.Select((w, i) => (i, w.AverageWeight)).Where(x => x.AverageWeight is not null)
+            .Select(x => (x.i, x.AverageWeight!.Value)).ToList();
+        if (_weights.Count == 0) return;
+        _kgMin = Math.Floor(_weights.Min(w => w.Kg)) - 1;
+        _kgMax = Math.Ceiling(_weights.Max(w => w.Kg)) + 1;
+        var kgStep = Math.Max(1, (int)Math.Ceiling((_kgMax - _kgMin) / 4));
+        _kgTicks = [];
+        for (var v = (int)Math.Ceiling(_kgMin / kgStep) * kgStep; v <= _kgMax; v += kgStep) _kgTicks.Add(v);
+    }
+
+    private bool Years => Weeks[0].Start.Year != Weeks[^1].Start.Year;
+
+    private double XCenter(int i) => Left + Slot * (i + 0.5);
+
+    private double YKcal(double kcal) => Top + (_kcalMax - kcal) * (Height - Top - Bottom) / _kcalMax;
+
+    private double YKg(double kg) => Top + (_kgMax - kg) * (Height - Top - Bottom) / (_kgMax - _kgMin);
+
+    private string WeightPath => string.Join(" ", _weights.Select((w, n) =>
+        FormattableString.Invariant($"{(n == 0 ? "M" : "L")}{XCenter(w.Index):0.#},{YKg(w.Kg):0.#}")));
+}
