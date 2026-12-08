@@ -48,7 +48,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -63,7 +62,12 @@ sealed interface Load<out T> {
 abstract class BaseViewModel : ViewModel() {
     private val _messages = Channel<String>(Channel.BUFFERED)
     private val _backgroundMessages = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    val messages: Flow<String> = merge(_messages.receiveAsFlow(), _backgroundMessages)
+
+    /** Messages kept until shown; each is taken out only when the snackbar gets to it. */
+    val messages: Flow<String> = _messages.receiveAsFlow()
+
+    /** Messages for a screen on display only. */
+    val backgroundMessages: Flow<String> = _backgroundMessages
 
     /** A message kept until the screen shows it (e.g. the result of a write, also across a rotation). */
     protected fun message(text: String) {
@@ -102,7 +106,10 @@ val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 fun Messages(viewModel: BaseViewModel) {
     val snackbar = LocalSnackbar.current
     LaunchedEffect(viewModel) {
-        viewModel.messages.collect { snackbar.showSnackbar(it) }
+        // Apart, not merged: merging would take the kept messages out of their channel early, and one waiting behind
+        // a snackbar on display would be lost with a rotation. The snackbar queues them itself.
+        launch { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+        launch { viewModel.backgroundMessages.collect { snackbar.showSnackbar(it) } }
     }
 }
 
