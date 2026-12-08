@@ -173,21 +173,17 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                                 label = { Text(question) }, modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        TextButton(onClick = vm::refine, enabled = ui.canRefine) {
-                            Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                            Text("Mit Antworten neu schätzen", Modifier.padding(start = 8.dp))
-                        }
-                    } else {
-                        OutlinedTextField(
-                            ui.correction, vm::setCorrection,
-                            label = { Text("Stimmt etwas nicht?") },
-                            placeholder = { Text("z. B. es war die doppelte Menge") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        TextButton(onClick = vm::refine, enabled = ui.canRefine) {
-                            Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                            Text("Neu schätzen", Modifier.padding(start = 8.dp))
-                        }
+                    }
+                    // A correction with and without questions, e.g. "es war die doppelte Menge".
+                    OutlinedTextField(
+                        ui.correction, vm::setCorrection,
+                        label = { Text("Stimmt etwas nicht?") },
+                        placeholder = { Text("z. B. es war die doppelte Menge") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(onClick = vm::refine, enabled = ui.canRefine) {
+                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                        Text(if (estimate.questions.isNotEmpty()) "Mit Antworten neu schätzen" else "Neu schätzen", Modifier.padding(start = 8.dp))
                     }
                     Button(onClick = vm::accept, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
                 }

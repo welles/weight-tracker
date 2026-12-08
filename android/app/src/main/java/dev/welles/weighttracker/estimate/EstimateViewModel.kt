@@ -38,6 +38,8 @@ data class EstimateUi(
     val running: Boolean = false,
     val estimate: Estimate? = null,
     val answers: List<String> = emptyList(),
+    /** The answers sent in the round that brought [estimate]: a later correction (no new questions) sends them again. */
+    val answered: List<QuestionAnswer> = emptyList(),
     val correction: String = "",
     val title: String = "",
     val calories: String = "",
@@ -47,14 +49,25 @@ data class EstimateUi(
     val error: String? = null,
 ) {
     val canEstimate get() = !running && !loadingPhotos && (description.isNotBlank() || photos.isNotEmpty())
-    val canRefine get() = !running && estimate != null &&
-        if (estimate.questions.isNotEmpty()) answers.any { it.isNotBlank() } else correction.isNotBlank()
+    val canRefine get() = !running && estimate != null && (answers.any { it.isNotBlank() } || correction.isNotBlank())
     val canAccept get() = !running && !saving && saved == null && estimate != null && title.isNotBlank() && parseWhole(calories) != null
 }
 
 /**
- * Entering a dish with the AI: describe it and/or add photos, get a proposal (maybe with questions), answer or
- * correct once, accept. The server keeps no state, so each round sends everything again; nothing is saved before
+ * The request of a later round, as the web app's EstimateDialog: the answers to the questions (without new questions
+ * those of the round before), the correction, and the proposal with the user's title and calories, so that the AI does
+ * not overwrite them.
+ */
+fun refineRequest(ui: EstimateUi, images: List<EstimateImage>?): EstimateRequest {
+    val estimate = requireNotNull(ui.estimate) { "No proposal to refine" }
+    val answers = estimate.questions.mapIndexed { i, q -> QuestionAnswer(q, ui.answers.getOrElse(i) { "" }.trim()) }.ifEmpty { ui.answered }
+    val previous = estimate.copy(title = ui.title.trim().ifBlank { estimate.title }, calories = parseWhole(ui.calories) ?: estimate.calories)
+    return EstimateRequest(ui.description.trim().ifBlank { null }, images, answers.ifEmpty { null }, previous, ui.correction.trim().ifBlank { null })
+}
+
+/**
+ * Entering a dish with the AI: describe it and/or add photos, get a proposal (maybe with questions), answer and/or
+ * correct, accept. The server keeps no state, so each round sends everything again; nothing is saved before
  * "Übernehmen".
  */
 class EstimateViewModel(private val api: WeightTrackerApi, private val date: LocalDate) : BaseViewModel() {
@@ -108,21 +121,11 @@ class EstimateViewModel(private val api: WeightTrackerApi, private val date: Loc
         run(EstimateRequest(s.description.trim().ifBlank { null }, images()))
     }
 
-    /** The second and last round: the answers or the correction together with the first proposal. */
+    /** A later round: the answers and/or the correction together with the proposal as edited. */
     fun refine() {
         val s = _ui.value
-        val previous = s.estimate ?: return
         if (!s.canRefine) return
-        val answers = previous.questions.mapIndexed { i, q -> QuestionAnswer(q, s.answers.getOrElse(i) { "" }.trim()) }
-        run(
-            EstimateRequest(
-                s.description.trim().ifBlank { null },
-                images(),
-                answers.takeIf { it.isNotEmpty() },
-                previous,
-                s.correction.trim().takeIf { answers.isEmpty() && it.isNotEmpty() },
-            ),
-        )
+        run(refineRequest(s, images()))
     }
 
     private fun images() = _ui.value.photos.map { EstimateImage(Base64.getEncoder().encodeToString(it.jpeg)) }.ifEmpty { null }
@@ -137,6 +140,7 @@ class EstimateViewModel(private val api: WeightTrackerApi, private val date: Loc
                     it.copy(
                         estimate = estimate,
                         answers = List(estimate.questions.size) { "" },
+                        answered = request.answers.orEmpty(),
                         correction = "",
                         title = estimate.title,
                         calories = estimate.calories.toString(),
