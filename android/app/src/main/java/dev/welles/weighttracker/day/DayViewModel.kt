@@ -87,7 +87,7 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
         if (container.meta.value == null) viewModelScope.launch { container.refreshMeta() }
     }
 
-    /** [silent]: keep showing the day while it is read again (no spinner, an error only as a message). */
+    /** [silent]: keep showing the day while it is read again (no spinner, an error only as a message while on screen). */
     fun load(silent: Boolean = false) {
         val date = _date.value
         loadJob?.cancel()
@@ -98,7 +98,7 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (silent && _day.value is Load.Loaded) message(e.message ?: "Fehler") else _day.value = Load.Failed(e.message ?: "Fehler")
+                if (silent && _day.value is Load.Loaded) backgroundMessage(e.message ?: "Fehler") else _day.value = Load.Failed(e.message ?: "Fehler")
             }
         }
     }

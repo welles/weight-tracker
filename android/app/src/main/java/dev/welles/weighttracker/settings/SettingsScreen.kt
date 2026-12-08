@@ -81,7 +81,7 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
     /** Back to the screen: the goals may have changed in the web app meanwhile. */
     fun refresh() = load(silent = true)
 
-    /** [silent]: keep showing the goals while they are read again (an error only as a message). */
+    /** [silent]: keep showing the goals while they are read again (an error only as a message while on screen). */
     fun load(silent: Boolean = false) {
         val loaded = _ui.value.settings is Load.Loaded
         if (!silent || !loaded) _ui.update { it.copy(settings = Load.Loading) }
@@ -92,7 +92,7 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (silent && loaded) message(e.message ?: "Fehler") else _ui.update { it.copy(settings = Load.Failed(e.message ?: "Fehler")) }
+                if (silent && loaded) backgroundMessage(e.message ?: "Fehler") else _ui.update { it.copy(settings = Load.Failed(e.message ?: "Fehler")) }
             }
             if (container.meta.value == null) container.refreshMeta()
         }

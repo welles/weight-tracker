@@ -86,7 +86,7 @@ class CalendarViewModel(private val api: WeightTrackerApi) : BaseViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (silent && _calendar.value is Load.Loaded) message(e.message ?: "Fehler") else _calendar.value = Load.Failed(e.message ?: "Fehler")
+                if (silent && _calendar.value is Load.Loaded) backgroundMessage(e.message ?: "Fehler") else _calendar.value = Load.Failed(e.message ?: "Fehler")
             }
         }
     }
