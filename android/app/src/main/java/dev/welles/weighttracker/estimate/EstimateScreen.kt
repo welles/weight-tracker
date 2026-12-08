@@ -168,10 +168,14 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                     if (estimate.questions.isNotEmpty()) {
                         Text("Rückfragen – mit Antwort wird die Schätzung genauer", style = MaterialTheme.typography.titleSmall)
                         estimate.questions.forEachIndexed { i, question ->
-                            OutlinedTextField(
-                                ui.answers.getOrElse(i) { "" }, { vm.setAnswer(i, it) },
-                                label = { Text(question) }, modifier = Modifier.fillMaxWidth(),
-                            )
+                            // The question as text, not as label: a long one would run into the heading.
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(question, style = MaterialTheme.typography.bodyMedium)
+                                OutlinedTextField(
+                                    ui.answers.getOrElse(i) { "" }, { vm.setAnswer(i, it) },
+                                    placeholder = { Text("Antwort") }, modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                     // A correction with and without questions, e.g. "es war die doppelte Menge".
