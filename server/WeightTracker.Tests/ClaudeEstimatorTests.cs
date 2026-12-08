@@ -138,12 +138,25 @@ public sealed class ClaudeEstimatorTests
     }
 
     [Fact]
+    public async Task The_answer_after_a_fallback_replaces_the_declined_start()
+    {
+        var (estimator, _) = Create(_ => Message("end_turn",
+            Text("{\"questions\":[\"Wie"),
+            new { type = "fallback", from = new { model = "claude-opus-5-5" }, to = new { model = "claude-opus-5" } },
+            Text(Answer)));
+        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
+    }
+
+    [Fact]
     public async Task A_paused_search_is_asked_again_without_search()
     {
         var calls = 0;
         var (estimator, handler) = Create(_ => ++calls == 1 ? Message("pause_turn") : Message("end_turn", Text(Answer)));
         Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
         Assert.False(JsonDocument.Parse(handler.Bodies[1]).RootElement.TryGetProperty("tools", out _));
+        var texts = JsonDocument.Parse(handler.Bodies[1]).RootElement.GetProperty("messages")[0].GetProperty("content").EnumerateArray()
+            .Where(b => b.GetProperty("type").GetString() == "text").Select(b => b.GetProperty("text").GetString());
+        Assert.Contains(Prompts.NoSearch, texts);
     }
 
     [Theory]

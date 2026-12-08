@@ -33,10 +33,11 @@ public static class Prompts
         beruht: angenommene Menge, Quelle der Nährwerte, wichtige Annahmen.
         """;
 
-    /// <summary>The structured answer; all fields required, so a proposal always comes along with questions.</summary>
     /// <summary>Added when a paused search is asked again without the search tool.</summary>
     public const string NoSearch =
         "Die Websuche steht jetzt nicht mehr zur Verfügung: schätze aus deinem Wissen und schreib in basis, dass nicht gesucht werden konnte.";
+
+    /// <summary>The structured answer; all fields required, so a proposal always comes along with questions.</summary>
 
     public static readonly Dictionary<string, JsonElement> Schema = new()
     {

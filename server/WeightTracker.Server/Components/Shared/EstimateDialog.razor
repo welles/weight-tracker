@@ -144,7 +144,11 @@
                     problems.Add($"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.");
                     break;
                 }
-                if (await ReadPhotoAsync(files[i]) is { } problem) problems.Add(problem);
+                if (await ReadPhotoAsync(files[i]) is { } problem)
+                {
+                    problems.Add(problem);
+                    _error = string.Join(" ", problems);
+                }
                 StateHasChanged();
             }
         }
@@ -170,7 +174,8 @@
             // Blazor's scaling never returns for an image the browser cannot decode (e.g. HEIC in Chrome); decoding
             // a photo takes well under a second, so give up soon.
             scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(DecodeTimeout, _cts.Token);
-            preview = await file.RequestImageFileAsync("image/jpeg", PreviewSize, PreviewSize).AsTask().WaitAsync(DecodeTimeout, _cts.Token);
+            // From the scaled photo: decoding the original twice would be slow for a 50 MP photo on a phone.
+            preview = await scaled.RequestImageFileAsync("image/jpeg", PreviewSize, PreviewSize).AsTask().WaitAsync(DecodeTimeout, _cts.Token);
         }
         catch (Exception e) when (e is InvalidOperationException or JSException or TimeoutException)
         {
@@ -193,8 +198,18 @@
 
     private async Task<byte[]> ReadAsync(IBrowserFile file)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        timeout.CancelAfter(UploadTimeout);
         using var stream = new MemoryStream();
-        await file.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(UploadTimeout, _cts.Token);
+        try
+        {
+            await using var upload = file.OpenReadStream(MaxPhotoBytes, timeout.Token);
+            await upload.CopyToAsync(stream, timeout.Token);
+        }
+        catch (OperationCanceledException e) when (!_cts.IsCancellationRequested)
+        {
+            throw new TimeoutException("Photo upload took too long", e);
+        }
         return stream.ToArray();
     }
 
