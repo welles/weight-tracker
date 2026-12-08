@@ -103,6 +103,7 @@ jobs:
           path: android-dist/
           retention-days: 7
 
+  # Needs the app as well: every release carries the Android app of its commit, so a failing app build stops it too.
   image:
     needs: [server, apk]
     runs-on: ubuntu-latest
