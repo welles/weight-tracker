@@ -11,6 +11,7 @@ RUN dotnet publish server/WeightTracker.Server/WeightTracker.Server.csproj -c Re
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080 \
+    TZ=Europe/Berlin \
     ConnectionStrings__Default="Data Source=/data/weight-tracker.db" \
     WeightTracker__DataProtectionKeysPath=/data/keys \
     DOTNET_CLI_TELEMETRY_OPTOUT=1

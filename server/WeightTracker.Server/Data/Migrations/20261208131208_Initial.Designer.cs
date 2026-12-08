@@ -11,7 +11,7 @@ using WeightTracker.Server.Data;
 namespace WeightTracker.Server.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261208130319_Initial")]
+    [Migration("20261208131208_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -33,11 +33,10 @@ namespace WeightTracker.Server.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("HealthReason")
-                        .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("HealthScore")
+                    b.Property<int?>("HealthScore")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Title")

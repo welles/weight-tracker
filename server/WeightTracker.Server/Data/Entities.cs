@@ -22,11 +22,11 @@ public sealed class Meal
 
     public int Calories { get; set; }
 
-    /// <summary>1 (bad) … 5 (optimal).</summary>
-    public int HealthScore { get; set; }
+    /// <summary>1 (bad) … 5 (optimal); null for a dish entered by hand without the AI's rating.</summary>
+    public int? HealthScore { get; set; }
 
-    /// <summary>Why the dish got its score.</summary>
-    public string HealthReason { get; set; } = "";
+    /// <summary>Why the dish got its score; null without a score.</summary>
+    public string? HealthReason { get; set; }
 }
 
 /// <summary>The user's settings; a single row.</summary>

@@ -129,7 +129,8 @@ public static class CloudflareAccessExtensions
     public static IServiceCollection AddCloudflareAccess(this IServiceCollection services, IConfiguration config)
     {
         services.Configure<CloudflareAccessOptions>(config.GetSection(CloudflareAccessOptions.Section));
-        services.AddHttpClient(nameof(CloudflareKeyProvider));
+        // Short timeout: the keys are fetched under a lock that every request waits on.
+        services.AddHttpClient(nameof(CloudflareKeyProvider), c => c.Timeout = TimeSpan.FromSeconds(10));
         services.AddSingleton<ICloudflareKeyProvider>(sp => new CloudflareKeyProvider(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(CloudflareKeyProvider)),
             sp.GetRequiredService<IOptions<CloudflareAccessOptions>>(),
