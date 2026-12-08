@@ -1,0 +1,101 @@
+name: CI
+
+# Every commit on main is a release: it builds the image (with the Android app of the same commit, once there is one),
+# pushes it as ghcr.io/welles/weight-tracker:sha-<commit> (and latest/main) and asks welles/nixos-config to run it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push makes the older run pointless: only the newest commit builds and publishes, and nixos-config is asked to
+# update in commit order. Only a first attempt of a push or pull request run cancels; manual runs and re-runs queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: >-
+    ${{ github.run_attempt == 1 && ((github.event_name == 'push' && github.ref == 'refs/heads/main')
+    || github.event_name == 'pull_request') }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: server/global.json
+      - name: Build
+        working-directory: server
+        run: dotnet build WeightTracker.slnx -c Release
+      - name: Test
+        working-directory: server
+        run: dotnet test --solution WeightTracker.slnx -c Release --no-build
+
+  image:
+    needs: [server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+      - name: Commit time
+        id: commit
+        run: echo "time=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            COMMIT=${{ github.sha }}
+            COMMIT_TIME=${{ steps.commit.outputs.time }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # After the image of a push to main is published: welles/nixos-config sets the stack weight_tracker to
+  # ghcr.io/welles/weight-tracker:sha-<this commit> (its workflow update-weight-tracker.yml), so the next deploy brings
+  # this version. Needs the secret NIXOS_CONFIG_DISPATCH_TOKEN: a fine-grained token for welles/nixos-config only, with
+  # "Actions: read and write" (starting a workflow; it cannot change code). Skipped without it.
+  update-nixos-config:
+    needs: [image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      DISPATCH_TOKEN: ${{ secrets.NIXOS_CONFIG_DISPATCH_TOKEN }}
+    steps:
+      - name: Start the image update in welles/nixos-config
+        if: env.DISPATCH_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ env.DISPATCH_TOKEN }}
+          REV: ${{ github.sha }}
+        run: gh workflow run update-weight-tracker.yml --repo welles/nixos-config --ref main -f rev="$REV"
+      - name: Skipped (no token)
+        if: env.DISPATCH_TOKEN == ''
+        run: echo "::notice::NIXOS_CONFIG_DISPATCH_TOKEN is not set; welles/nixos-config is not asked to update."
