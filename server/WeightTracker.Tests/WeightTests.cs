@@ -211,4 +211,36 @@ public sealed class WeightTests : IAsyncLifetime
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         Assert.Single(await (await _http.GetAsync($"/api/v1/weights?from={D(Today)}&to={D(Today)}")).ReadAsync<List<WeightDto>>());
     }
+
+    [Theory]
+    [InlineData("2026-06-15%0A")]
+    [InlineData("2026-06-1٣")]
+    public async Task Route_days_allow_nothing_but_ascii_digits(string day) =>
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.PutAsJsonAsync($"/api/v1/weights/{day}", new { kg = 80 })).StatusCode);
+
+    [Fact]
+    public async Task A_wrong_content_type_gets_the_error_shape()
+    {
+        var response = await _http.PutAsync($"/api/v1/weights/{D(Today)}", new StringContent("{\"kg\":80}"));
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        Assert.NotNull((await response.Content.ReadFromJsonAsync<ErrorDto>())!.Error);
+    }
+
+    [Theory]
+    [InlineData("from=2026-06-15&to=2026-06-01")]
+    [InlineData("from=1999-01-01&to=2026-06-01")]
+    public async Task Invalid_list_ranges_are_refused(string query) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/v1/weights?{query}")).StatusCode);
+
+    [Fact]
+    public async Task The_trend_window_slides_over_long_series()
+    {
+        for (var i = 0; i < 20; i++) await SetAsync(Today.AddDays(-i), 80 + i % 3);
+        var stats = await StatsAsync(0);
+        foreach (var p in stats.Points)
+        {
+            var window = stats.Points.Where(o => o.Date > p.Date.AddDays(-7) && o.Date <= p.Date).Average(o => o.Kg);
+            Assert.Equal(window, p.Trend, 9);
+        }
+    }
 }

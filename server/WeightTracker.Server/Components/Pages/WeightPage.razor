@@ -6,6 +6,7 @@
 @inject Clock Clock
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
+@inject ILogger<WeightPage> Log
 
 <PageTitle>Gewicht · Weight Tracker</PageTitle>
 
@@ -31,10 +32,10 @@
 </MudPaper>
 
 <MudChipSet T="int" SelectedValue="_days" SelectedValueChanged="OnRangeChanged" SelectionMode="SelectionMode.SingleSelection"
-            CheckMark="false" Color="Color.Primary" Class="mb-3">
+            CheckMark="false" Variant="Variant.Outlined" Color="Color.Primary" Class="mb-3 wt-range">
     @foreach (var (days, label) in Ranges)
     {
-        <MudChip T="int" Value="days" Text="@label" Variant="@(days == _days ? Variant.Filled : Variant.Outlined)" />
+        <MudChip T="int" Value="days" Text="@label" />
     }
 </MudChipSet>
 
@@ -85,12 +86,16 @@
     @if (s.Points.Count > 0)
     {
         <MudPaper Class="wt-card wt-list" Elevation="0">
-            @foreach (var p in s.Points.Reverse())
+            @foreach (var p in s.Points.Reverse().Take(_allRows ? int.MaxValue : ListRows))
             {
                 <button type="button" class="wt-list-row" @onclick="() => EditAsync(p)">
                     <span>@Format.Day(p.Date, Clock.Today)</span>
                     <span class="wt-list-value">@p.Kg kg</span>
                 </button>
+            }
+            @if (!_allRows && s.Points.Count > ListRows)
+            {
+                <MudButton Variant="Variant.Text" FullWidth="true" OnClick="() => _allRows = true">Alle @s.Points.Count Einträge anzeigen</MudButton>
             }
         </MudPaper>
     }
@@ -99,12 +104,17 @@
 @code {
     private static readonly (int Days, string Label)[] Ranges = [(30, "30 Tage"), (90, "90 Tage"), (365, "1 Jahr"), (0, "Alles")];
 
+    /// <summary>More than this away from the last weight is asked about before saving.</summary>
+    private const int PlausibleChange = 15;
+
     private int _days = 30;
     private WeightStatsDto? _stats;
     private DateOnly _entryDate;
     private int? _entryKg;
     private WeightDto? _existing;
     private bool _busy;
+    private const int ListRows = 60;
+    private bool _allRows;
     private MudNumericField<int?>? _kgField;
 
     /// <summary>The user chose the entry's day; otherwise it follows today, also when the page stays open past midnight.</summary>
@@ -128,14 +138,20 @@
         _entryKg = _existing?.Kg ?? _entryKg;
     }
 
-    /// <summary>After midnight an entry that was not deliberately dated moves on to the new today.</summary>
-    /// <returns>True if it moved; the card then shows the new day with its own weight.</returns>
+    /// <summary>
+    /// After midnight an entry that was not deliberately dated moves on to the new today. A value typed but not saved
+    /// stays in the field, with a hint that it now belongs to the new day.
+    /// </summary>
+    /// <returns>True if it moved.</returns>
     private async Task<bool> FollowTodayAsync()
     {
         if (_datePicked || _entryDate == Clock.Today) return false;
+        var typed = _entryKg is not null && _entryKg != _existing?.Kg;
         _entryDate = Clock.Today;
         _existing = await Weights.GetAsync(_entryDate);
-        _entryKg = _existing?.Kg;
+        if (typed)
+            Snackbar.Add($"Ein neuer Tag hat begonnen: jetzt {Format.Day(_entryDate, Clock.Today)}. Bitte prüfen und speichern.", Severity.Info);
+        else _entryKg = _existing?.Kg;
         return true;
     }
 
@@ -176,12 +192,12 @@
         try
         {
             // The page stayed open past midnight: show the new day first instead of saving to a day not on screen.
-            if (await FollowTodayAsync())
-            {
-                Snackbar.Add($"Ein neuer Tag hat begonnen: jetzt {Format.Day(_entryDate, Clock.Today)}. Bitte prüfen und erneut speichern.",
-                    Severity.Info);
+            if (await FollowTodayAsync()) return;
+            // A comma is dropped by the field ("80,5" becomes 805, "8,5" 85): ask before saving a big jump.
+            var reference = _stats?.Latest is { } l && l.Date != _entryDate ? l.Kg : _existing?.Kg;
+            if (reference is { } r && Math.Abs(kg - r) > PlausibleChange && await Dialogs.ShowMessageBoxAsync("Gewicht prüfen",
+                    $"{kg} kg weicht stark vom letzten Gewicht ({r} kg) ab. Trotzdem speichern?", yesText: "Speichern", cancelText: "Abbrechen") != true)
                 return;
-            }
             _existing = await Weights.SetAsync(_entryDate, kg);
             Snackbar.Add($"{kg} kg für {Format.Day(_entryDate, Clock.Today)} gespeichert", Severity.Success);
         }
@@ -229,15 +245,25 @@
     /// without touching what is being typed.</summary>
     private void OnChanged() => InvokeAsync(async () =>
     {
-        if (!await FollowTodayAsync())
+        try
         {
-            var before = _existing;
-            _existing = await Weights.GetAsync(_entryDate);
-            // The field still shows the stored value (nothing typed): follow the change.
-            if (_entryKg == before?.Kg) _entryKg = _existing?.Kg;
+            if (!await FollowTodayAsync())
+            {
+                var before = _existing;
+                _existing = await Weights.GetAsync(_entryDate);
+                // The field still shows the stored value (nothing typed): follow the change.
+                if (_entryKg == before?.Kg) _entryKg = _existing?.Kg;
+            }
+            await LoadStatsAsync();
+            StateHasChanged();
         }
-        await LoadStatsAsync();
-        StateHasChanged();
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception e)
+        {
+            Log.LogWarning(e, "Reloading the weight page failed");
+        }
     });
 
     public void Dispose() => Changes.Changed -= OnChanged;

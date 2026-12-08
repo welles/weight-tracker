@@ -28,7 +28,7 @@ public readonly record struct ApiDate(DateOnly Value)
 public static class ApiEndpoints
 {
     /// <summary>Days in a route are exactly yyyy-MM-dd; anything else is not found.</summary>
-    private const string DatePattern = @"^\d{{4}}-\d{{2}}-\d{{2}}$";
+    private const string DatePattern = @"^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}\z";
 
     public static RouteGroupBuilder MapApi(this IEndpointRouteBuilder app)
     {
@@ -79,6 +79,9 @@ public static class ApiEndpoints
             try
             {
                 await next(http);
+                // A wrong content type is refused without a body.
+                if (http.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType && !http.Response.HasStarted)
+                    await http.Response.WriteAsJsonAsync(new ErrorDto("Ungültige Anfrage."));
             }
             catch (BadHttpRequestException e) when (!http.Response.HasStarted)
             {
