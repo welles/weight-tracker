@@ -3,7 +3,9 @@
 package dev.welles.weighttracker.data
 
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -15,7 +17,15 @@ import kotlinx.serialization.encoding.Encoder
 object LocalDateSerializer : KSerializer<LocalDate> {
     override val descriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
-    override fun deserialize(decoder: Decoder): LocalDate = LocalDate.parse(decoder.decodeString())
+    override fun deserialize(decoder: Decoder): LocalDate {
+        val text = decoder.decodeString()
+        // As a SerializationException, a broken date becomes "Unerwartete Antwort" like any other broken answer.
+        return try {
+            LocalDate.parse(text)
+        } catch (e: DateTimeParseException) {
+            throw SerializationException("Invalid date: $text", e)
+        }
+    }
 }
 
 /** Server version, the Android app it brings along and whether the AI estimate is set up. */
