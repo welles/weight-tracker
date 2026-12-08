@@ -113,7 +113,9 @@
     // Photos are scaled down in the browser before upload: the API reads at most about 1600 px anyway.
     private const int PhotoSize = 1568;
     private const long MaxPhotoBytes = 15 * 1024 * 1024;
-    private static readonly TimeSpan PhotoTimeout = TimeSpan.FromSeconds(20);
+    private const int PreviewSize = 160;
+    private static readonly TimeSpan DecodeTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(60);
 
     private readonly CancellationTokenSource _cts = new();
     private readonly List<Photo> _photos = [];
@@ -131,33 +133,19 @@
     {
         if (files is null) return;
         _loadingPhotos = true;
+        _error = null;
         List<string> problems = [];
         try
         {
-            var free = EstimateValidation.MaxImages - _photos.Count;
-            if (files.Count > free) problems.Add($"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.");
-            foreach (var file in files.Take(free))
+            for (var i = 0; i < files.Count; i++)
             {
-                // Some Android pickers send no type; HEIC works where the browser can draw it (Safari).
-                if (file.ContentType is { Length: > 0 } type && !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                if (_photos.Count == EstimateValidation.MaxImages)
                 {
-                    problems.Add($"„{file.Name}“ ist kein Foto.");
-                    continue;
+                    problems.Add($"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.");
+                    break;
                 }
-                try
-                {
-                    // Blazor's scaling never returns for an image the browser cannot decode (e.g. HEIC in Chrome): give up after a while.
-                    var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(PhotoTimeout, _cts.Token);
-                    using var stream = new MemoryStream();
-                    await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(PhotoTimeout, _cts.Token);
-                    var base64 = Convert.ToBase64String(stream.ToArray());
-                    _photos.Add(new Photo(base64, $"data:image/jpeg;base64,{base64}"));
-                }
-                catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
-                {
-                    Log.LogInformation(e, "Photo could not be read");
-                    problems.Add($"„{file.Name}“ konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.");
-                }
+                if (await ReadPhotoAsync(files[i]) is { } problem) problems.Add(problem);
+                StateHasChanged();
             }
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
@@ -168,6 +156,46 @@
             _error = problems.Count > 0 ? string.Join(" ", problems) : null;
             _loadingPhotos = false;
         }
+    }
+
+    /// <returns>Why the photo was not added, or null.</returns>
+    private async Task<string?> ReadPhotoAsync(IBrowserFile file)
+    {
+        // Some Android pickers send no type; HEIC works where the browser can draw it (Safari).
+        if (file.ContentType is { Length: > 0 } type && !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            return $"„{file.Name}“ ist kein Foto.";
+        IBrowserFile scaled, preview;
+        try
+        {
+            // Blazor's scaling never returns for an image the browser cannot decode (e.g. HEIC in Chrome); decoding
+            // a photo takes well under a second, so give up soon.
+            scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(DecodeTimeout, _cts.Token);
+            preview = await file.RequestImageFileAsync("image/jpeg", PreviewSize, PreviewSize).AsTask().WaitAsync(DecodeTimeout, _cts.Token);
+        }
+        catch (Exception e) when (e is InvalidOperationException or JSException or TimeoutException)
+        {
+            Log.LogInformation(e, "Photo could not be decoded");
+            return $"„{file.Name}“ konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.";
+        }
+        try
+        {
+            var data = await ReadAsync(scaled);
+            var thumbnail = await ReadAsync(preview);
+            _photos.Add(new Photo(Convert.ToBase64String(data), $"data:image/jpeg;base64,{Convert.ToBase64String(thumbnail)}"));
+            return null;
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
+        {
+            Log.LogInformation(e, "Photo upload failed");
+            return $"„{file.Name}“ konnte nicht hochgeladen werden. Bitte noch einmal versuchen.";
+        }
+    }
+
+    private async Task<byte[]> ReadAsync(IBrowserFile file)
+    {
+        using var stream = new MemoryStream();
+        await file.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(UploadTimeout, _cts.Token);
+        return stream.ToArray();
     }
 
     private Task EstimateAsync() => RunAsync(new EstimateRequest(_description, Images()));

@@ -42,7 +42,17 @@ public sealed class ClaudeEstimator(
     private const string FallbackBeta = "server-side-fallback-2026-07-01";
     private const int MaxConcurrent = 2;
 
-    private readonly AiOptions _options = options.Value;
+    private static readonly string[] Efforts = ["low", "medium", "high", "xhigh", "max"];
+
+    private readonly AiOptions _options = CheckEffort(options.Value, log);
+
+    /// <summary>A mistyped effort would make every request fail with a misleading message: fall back to medium.</summary>
+    private static AiOptions CheckEffort(AiOptions options, ILogger log)
+    {
+        if (Efforts.Contains(options.Effort)) return options;
+        log.LogError("WeightTracker:Ai:Effort {Effort} is not one of {Efforts}; using medium", options.Effort, string.Join(", ", Efforts));
+        return new AiOptions { ApiKey = options.ApiKey, Model = options.Model, Effort = "medium", MaxPerHour = options.MaxPerHour };
+    }
     private readonly SemaphoreSlim _concurrency = new(MaxConcurrent, MaxConcurrent);
     private readonly Queue<DateTimeOffset> _recent = new();
     private readonly TimeSpan _budget = budget ?? Budget;
@@ -123,7 +133,9 @@ public sealed class ClaudeEstimator(
             if (response.StopReason == "pause_turn")
             {
                 log.LogWarning("Estimate paused after searching; asking again without search");
-                response = await CreateAsync(parameters with { Tools = null }, deadline.Token);
+                List<BetaContentBlockParam> again = [.. content, new BetaTextBlockParam { Text = Prompts.NoSearch }];
+                response = await CreateAsync(parameters with { Tools = null, Messages = [new BetaUserMessageParam { Content = again }] },
+                    deadline.Token);
                 Log(response);
             }
             if (response.StopReason == "pause_turn")
