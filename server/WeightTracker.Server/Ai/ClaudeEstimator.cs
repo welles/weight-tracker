@@ -51,7 +51,8 @@ public sealed class ClaudeEstimator(
     {
         if (Efforts.Contains(options.Effort)) return options;
         log.LogError("WeightTracker:Ai:Effort {Effort} is not one of {Efforts}; using medium", options.Effort, string.Join(", ", Efforts));
-        return new AiOptions { ApiKey = options.ApiKey, Model = options.Model, Effort = "medium", MaxPerHour = options.MaxPerHour };
+        options.Effort = "medium";
+        return options;
     }
     private readonly SemaphoreSlim _concurrency = new(MaxConcurrent, MaxConcurrent);
     private readonly Queue<DateTimeOffset> _recent = new();
@@ -122,6 +123,7 @@ public sealed class ClaudeEstimator(
             Messages = [new BetaUserMessageParam { Content = content }],
         };
 
+        var started = System.Diagnostics.Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(_budget);
         try
@@ -130,7 +132,8 @@ public sealed class ClaudeEstimator(
             Log(response);
             // The search loop hit the server's iteration limit (rare with at most 5 searches): estimate once more from what
             // the model knows, without searching, instead of resuming a turn full of search results.
-            if (response.StopReason == "pause_turn")
+            // Only with enough time left: a re-ask without it would just run out of time, billed twice.
+            if (response.StopReason == "pause_turn" && started.Elapsed < _budget - TimeSpan.FromSeconds(25))
             {
                 log.LogWarning("Estimate paused after searching; asking again without search");
                 List<BetaContentBlockParam> again = [.. content, new BetaTextBlockParam { Text = Prompts.NoSearch }];
@@ -203,12 +206,13 @@ public sealed class ClaudeEstimator(
     }
 
     /// <summary>
-    /// The structured answer: the text after the last search result. With citations it may come in several blocks.
+    /// The structured answer: the text after the last search result or model fallback (a fallback can come after the first
+    /// model began answering). With citations it may come in several blocks.
     /// </summary>
     internal static string? AnswerText(BetaMessage response)
     {
         var blocks = response.Content.ToList();
-        var lastSearch = blocks.FindLastIndex(b => b.TryPickWebSearchToolResult(out _) || b.TryPickServerToolUse(out _));
+        var lastSearch = blocks.FindLastIndex(b => b.TryPickWebSearchToolResult(out _) || b.TryPickServerToolUse(out _) || b.TryPickFallback(out _));
         var text = string.Concat(blocks.Skip(lastSearch + 1).Select(b => b.TryPickText(out var t) ? t.Text : ""));
         return string.IsNullOrWhiteSpace(text) ? null : text;
     }
@@ -225,10 +229,15 @@ public sealed class ClaudeEstimator(
             case "authentication_error" or "permission_error" or "not_found_error" or "billing_error":
                 log.LogError(e, "Claude API rejects the configuration ({Type}): check the API key and the model", type);
                 return new EstimateException("Die KI-Schätzung ist falsch eingerichtet.", e, StatusCodes.Status503ServiceUnavailable);
-            case "invalid_request_error" or "request_too_large":
-                log.LogWarning(e, "Claude API refused the request ({Type})", type);
-                return new EstimateException(withPhotos
-                    ? "Die KI konnte die Anfrage nicht verarbeiten, vielleicht ein Foto. Bitte ein anderes Foto versuchen."
+            case "request_too_large":
+                log.LogWarning(e, "Claude API refused the request as too large");
+                return new EstimateException("Die Anfrage war zu groß für die KI. Bitte weniger Fotos versuchen.", e);
+            case "invalid_request_error":
+                // Also a bad configuration (effort, beta, credit): logged as an error.
+                log.LogError(e, "Claude API refused the request ({Type})", type);
+                var image = withPhotos && (e as AnthropicServiceException)?.ApiMessage?.Contains("image", StringComparison.OrdinalIgnoreCase) == true;
+                return new EstimateException(image
+                    ? "Die KI konnte ein Foto nicht verarbeiten. Bitte ein anderes Foto versuchen."
                     : "Die KI konnte die Anfrage nicht verarbeiten.", e);
             case "rate_limit_error" or "overloaded_error":
                 log.LogWarning(e, "Claude API busy ({Type})", type);
