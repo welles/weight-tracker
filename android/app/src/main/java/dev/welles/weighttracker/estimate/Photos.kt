@@ -53,6 +53,21 @@ suspend fun loadScaledJpeg(context: Context, uri: Uri): ByteArray = withContext(
     }
 }
 
+/** The estimate's files in the cache: what the camera app writes, and the scaled photos for a restored estimate. */
+private fun photoDir(context: Context): File = File(context.cacheDir, "photos").apply { mkdirs() }
+
 /** A fresh file in the cache for the camera app to write a photo into. */
-fun newCameraFile(context: Context): File =
-    File(context.cacheDir, "photos").apply { mkdirs() }.let { File(it, "photo-${System.nanoTime()}.jpg") }
+fun newCameraFile(context: Context): File = File(photoDir(context), "camera-${System.nanoTime()}.jpg")
+
+/** Keeps a scaled photo in the cache, so that the estimate still has it after Android ended the app. */
+suspend fun savePhoto(context: Context, jpeg: ByteArray): File = withContext(Dispatchers.IO) {
+    File(photoDir(context), "photo-${System.nanoTime()}.jpg").apply { writeBytes(jpeg) }
+}
+
+/**
+ * Deletes the files left by estimates that never ended (the app was ended and not restored). Only on a fresh start:
+ * a restored activity may bring back an estimate that still uses its files.
+ */
+fun sweepPhotos(context: Context) {
+    photoDir(context).listFiles()?.forEach(File::delete)
+}

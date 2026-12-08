@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.Estimate
@@ -20,15 +21,17 @@ import java.io.IOException
 import java.time.LocalDate
 import java.util.Base64
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** A photo ready for the upload (scaled JPEG) with a small preview. */
-class Photo(val id: Long, val jpeg: ByteArray, val preview: ImageBitmap)
+/** A photo ready for the upload (scaled JPEG, also in [file] for a restored estimate) with a small preview. */
+class Photo(val file: File, val jpeg: ByteArray, val preview: ImageBitmap)
 
 data class EstimateUi(
     val description: String = "",
@@ -70,23 +73,59 @@ fun refineRequest(ui: EstimateUi, images: List<EstimateImage>?): EstimateRequest
  * correct, accept. The server keeps no state, so each round sends everything again; nothing is saved before
  * "Übernehmen".
  */
-class EstimateViewModel(private val api: WeightTrackerApi, private val date: LocalDate) : BaseViewModel() {
-    private val _ui = MutableStateFlow(EstimateUi())
+class EstimateViewModel(
+    private val api: WeightTrackerApi,
+    private val date: LocalDate,
+    private val state: SavedStateHandle,
+) : BaseViewModel() {
+    // Android may end the app while the camera app is in front: the description and the photos (as files in the
+    // cache, see sweepPhotos) survive that in the saved state; the AI's proposal is asked for again.
+    private val _ui = MutableStateFlow(EstimateUi(description = state[DESCRIPTION] ?: ""))
     val ui: StateFlow<EstimateUi> = _ui.asStateFlow()
 
     private var job: Job? = null
+    private val restore: Job? = state.get<List<String>>(PHOTOS)?.takeIf { it.isNotEmpty() }?.let { paths ->
+        viewModelScope.launch {
+            _ui.update { it.copy(loadingPhotos = true) }
+            val restored = withContext(Dispatchers.IO) {
+                paths.map(::File).mapNotNull { file ->
+                    // The cache may have been cleared meanwhile.
+                    val jpeg = runCatching { file.readBytes() }.getOrNull() ?: return@mapNotNull null
+                    preview(jpeg)?.let { Photo(file, jpeg, it) }
+                }
+            }
+            _ui.update { it.copy(photos = restored + it.photos, loadingPhotos = false) }
+            savePhotos()
+        }
+    }
 
-    /** The file the camera app is writing into; kept here as the activity may be recreated meanwhile. */
-    var cameraFile: File? = null
+    /** The file the camera app is writing into; in the saved state, as the app may be ended meanwhile. */
+    var cameraFile: File?
+        get() = state.get<String>(CAMERA_FILE)?.let(::File)
+        set(value) {
+            state[CAMERA_FILE] = value?.path
+        }
 
-    fun setDescription(text: String) = _ui.update { it.copy(description = text.take(MAX_DESCRIPTION)) }
+    fun setDescription(text: String) {
+        val description = text.take(MAX_DESCRIPTION)
+        state[DESCRIPTION] = description
+        _ui.update { it.copy(description = description) }
+    }
     fun setAnswer(index: Int, text: String) = _ui.update { s ->
         s.copy(answers = s.answers.toMutableList().also { if (index in it.indices) it[index] = text.take(MAX_ANSWER) })
     }
     fun setCorrection(text: String) = _ui.update { it.copy(correction = text.take(MAX_ANSWER)) }
     fun setTitle(text: String) = _ui.update { it.copy(title = text.take(200)) }
     fun setCalories(text: String) = _ui.update { it.copy(calories = text) }
-    fun removePhoto(photo: Photo) = _ui.update { s -> s.copy(photos = s.photos.filter { it.id != photo.id }) }
+    fun removePhoto(photo: Photo) {
+        _ui.update { s -> s.copy(photos = s.photos.filter { it.file != photo.file }) }
+        savePhotos()
+        photo.file.delete()
+    }
+
+    private fun savePhotos() {
+        state[PHOTOS] = ArrayList(_ui.value.photos.map { it.file.path })
+    }
 
     /** Adds photos (camera or gallery) scaled down; beyond [MAX_PHOTOS] they are ignored. */
     fun addPhotos(context: Context, uris: List<Uri>, deleteAfter: File? = null) {
@@ -97,11 +136,14 @@ class EstimateViewModel(private val api: WeightTrackerApi, private val date: Loc
         viewModelScope.launch {
             _ui.update { it.copy(loadingPhotos = true, error = null) }
             try {
+                // A camera photo after the app was ended comes with the restored ones: count those first.
+                restore?.join()
                 for (uri in uris.take(MAX_PHOTOS - _ui.value.photos.size)) {
                     val jpeg = loadScaledJpeg(context, uri)
-                    val preview = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = 4 })
-                        ?: throw IOException("Unreadable photo")
-                    _ui.update { it.copy(photos = (it.photos + Photo(System.nanoTime(), jpeg, preview.asImageBitmap())).take(MAX_PHOTOS)) }
+                    val preview = preview(jpeg) ?: throw IOException("Unreadable photo")
+                    val photo = Photo(savePhoto(context, jpeg), jpeg, preview)
+                    _ui.update { it.copy(photos = it.photos + photo) }
+                    savePhotos()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -174,11 +216,19 @@ class EstimateViewModel(private val api: WeightTrackerApi, private val date: Loc
     }
 
     override fun onCleared() {
+        // Closed or saved: the files are not needed any more (when the app is ended instead, this is not called).
         cameraFile?.delete()
+        _ui.value.photos.forEach { it.file.delete() }
     }
+
+    private fun preview(jpeg: ByteArray): ImageBitmap? =
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
 
     private companion object {
         const val MAX_DESCRIPTION = 2000
         const val MAX_ANSWER = 500
+        const val DESCRIPTION = "description"
+        const val PHOTOS = "photos"
+        const val CAMERA_FILE = "cameraFile"
     }
 }

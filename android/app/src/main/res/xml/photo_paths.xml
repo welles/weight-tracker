@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Camera photos of the AI estimate: written by the camera app into the cache, read once, then deleted. -->
+<!-- Camera photos of the AI estimate: written by the camera app into the cache, scaled, then deleted (estimate/Photos.kt). -->
 <paths>
     <cache-path name="photos" path="photos/" />
 </paths>
