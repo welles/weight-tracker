@@ -7,8 +7,16 @@ namespace WeightTracker.Server.Services;
 /// <param name="HealthScore">1 (bad) … 5 (optimal); null for a dish entered by hand.</param>
 public sealed record MealDto(int Id, DateOnly Date, string Title, int Calories, int? HealthScore, string? HealthReason);
 
-/// <summary>What is written for a new dish or an edited one.</summary>
-public sealed record MealInput(DateOnly Date, string Title, int Calories, int? HealthScore = null, string? HealthReason = null);
+/// <summary>
+/// What is written for a new dish or an edited one. Day and calories are required (a missing one is refused, not 0).
+/// The health score comes from the AI only: on an edit without a score the dish keeps its rating.
+/// </summary>
+public sealed record MealInput(
+    [property: System.Text.Json.Serialization.JsonRequired] DateOnly Date,
+    string Title,
+    [property: System.Text.Json.Serialization.JsonRequired] int Calories,
+    int? HealthScore = null,
+    string? HealthReason = null);
 
 /// <summary>A day: its dishes in the order they were entered, their sum, the mean health score and the weight.</summary>
 /// <param name="AverageScore">Mean of the dishes' scores; null without a scored dish.</param>
@@ -28,8 +36,10 @@ public sealed record WeekDto(DateOnly Start, double? AverageCalories, int DaysWi
 
 public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock, SettingsService settings, ChangeNotifier changes)
 {
+    /// <exception cref="ValidationException">The day lies outside the allowed range.</exception>
     public async Task<DayDto> DayAsync(DateOnly date, CancellationToken ct = default)
     {
+        clock.EnsureValidDay(date);
         var goal = (await settings.GetAsync(ct)).DailyCalorieGoal;
         await using var ctx = await db.CreateDbContextAsync(ct);
         var meals = await ctx.Meals.AsNoTracking().Where(m => m.Date == date).OrderBy(m => m.Id).Select(m => ToDto(m)).ToListAsync(ct);
@@ -64,7 +74,8 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         await using var ctx = await db.CreateDbContextAsync(ct);
         var meal = await ctx.Meals.FindAsync([id], ct);
         if (meal is null) return null;
-        Apply(input, meal);
+        // Keep the AI's rating when the edit carries none (e.g. only the title or calories were corrected).
+        Apply(input.HealthScore is null ? input with { HealthScore = meal.HealthScore, HealthReason = meal.HealthReason } : input, meal);
         await ctx.SaveChangesAsync(ct);
         changes.Notify();
         return ToDto(meal);
@@ -108,7 +119,8 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         clock.EnsureValidDay(end);
         var lastMonday = end.AddDays(-(((int)end.DayOfWeek + 6) % 7));
         var start = lastMonday.AddDays(-7 * (count - 1));
-        var until = lastMonday.AddDays(6);
+        // Up to the given day only: dishes already entered for tomorrow do not lower the running week's mean.
+        var until = end;
         await using var ctx = await db.CreateDbContextAsync(ct);
         var calories = await ctx.Meals.AsNoTracking().Where(m => m.Date >= start && m.Date <= until)
             .GroupBy(m => m.Date).Select(g => new { Date = g.Key, Total = g.Sum(m => m.Calories) }).ToListAsync(ct);
@@ -126,11 +138,12 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
     private MealInput Validate(MealInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Title)) throw new ValidationException("Der Titel fehlt.");
+        if (input.Title.Any(char.IsControl)) throw new ValidationException("Der Titel enthält ungültige Zeichen.");
         if (input.Title.Trim().Length > Limits.TitleLength) throw new ValidationException($"Der Titel darf höchstens {Limits.TitleLength} Zeichen haben.");
         if (input.Calories is < 0 or > Limits.MaxCalories)
             throw new ValidationException($"Die Kalorien müssen zwischen 0 und {Limits.MaxCalories} liegen.");
         if (input.HealthScore is < 1 or > 5) throw new ValidationException("Die Bewertung muss zwischen 1 und 5 liegen.");
-        if (input.HealthReason?.Length > Limits.ReasonLength) throw new ValidationException("Die Begründung ist zu lang.");
+        if (input.HealthReason?.Trim().Length > Limits.ReasonLength) throw new ValidationException("Die Begründung ist zu lang.");
         clock.EnsureValidDay(input.Date);
         return input;
     }
@@ -141,7 +154,7 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         meal.Title = input.Title.Trim();
         meal.Calories = input.Calories;
         meal.HealthScore = input.HealthScore;
-        meal.HealthReason = input.HealthScore is null ? null : input.HealthReason?.Trim();
+        meal.HealthReason = input.HealthScore is null || string.IsNullOrWhiteSpace(input.HealthReason) ? null : input.HealthReason.Trim();
     }
 
     private static double? Average(IEnumerable<int?> scores)

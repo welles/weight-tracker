@@ -90,7 +90,7 @@
             <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mb-2">Kalorien vs. Gewicht</MudText>
             <WeeksChart Weeks="weeks" Goal="_goal" />
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Je Woche: Balken Ø Kalorien pro Tag mit Einträgen (gestrichelt: Ziel), Linie Ø Gewicht
+                Je Woche: Balken Ø Kalorien pro Tag mit Einträgen (gestrichelt: Ziel), Linie Ø Gewicht@(_days is 0 or >= 365 ? " · letzte 52 Wochen" : "")
             </MudText>
         </MudPaper>
     }

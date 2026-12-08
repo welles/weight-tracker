@@ -10,7 +10,7 @@ else
         @foreach (var tick in _kcalTicks)
         {
             <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(YKcal(tick))" y2="@F(YKcal(tick))" class="wt-chart-grid" />
-            @Label(Left - 6, YKcal(tick) + 4, "end", "wt-chart-label", Format.Number(tick))
+            @Label(Left - 6, YKcal(tick) + 4, "end", "wt-chart-label", _kcalMax >= 10000 ? $"{Format.Number(tick / 1000.0)}k" : Format.Number(tick))
         }
         @for (var i = 0; i < Weeks.Count; i++)
         {
@@ -18,7 +18,7 @@ else
             if (week.AverageCalories is not { } kcal) continue;
             <rect x="@F(XCenter(i) - BarWidth / 2)" y="@F(YKcal(kcal))" width="@F(BarWidth)" height="@F(YKcal(0) - YKcal(kcal))" rx="2"
                   class="@(kcal > Goal ? "wt-chart-bar wt-chart-bar-over" : "wt-chart-bar")">
-                <title>@($"Woche ab {Format.Short(week.Start)}: Ø {Format.Number(kcal)} kcal an {week.DaysWithMeals} Tagen")</title>
+                <title>@($"Woche ab {Format.Short(week.Start)}: Ø {Format.Number(kcal)} kcal an {week.DaysWithMeals} {(week.DaysWithMeals == 1 ? "Tag" : "Tagen")}")</title>
             </rect>
         }
         <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(YKcal(Goal))" y2="@F(YKcal(Goal))" class="wt-chart-target" />
@@ -39,6 +39,13 @@ else
         @Label(Left, Height - 4, "start", "wt-chart-label", Format.Short(Weeks[0].Start, Years))
         @Label(Width - Right, Height - 4, "end", "wt-chart-label", Format.Short(Weeks[^1].Start, Years))
     </svg>
+    @if (Weeks[^1] is { } last && (last.AverageCalories is not null || last.AverageWeight is not null))
+    {
+        @* The values on a phone, where the bars' tooltips cannot be reached. *@
+        <MudText Typo="Typo.body2" Class="mt-1">
+            Diese Woche: @(last.AverageCalories is { } c ? $"Ø {Format.Number(c)} kcal/Tag" : "keine Gerichte")@(last.AverageWeight is { } w ? $" · Ø {Format.Number(w, 1)} kg" : "")
+        </MudText>
+    }
 }
 
 @code {

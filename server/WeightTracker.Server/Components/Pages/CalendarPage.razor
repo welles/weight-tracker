@@ -30,7 +30,16 @@
         @for (var d = _first; d.Month == _first.Month; d = d.AddDays(1))
         {
             var day = _days.GetValueOrDefault(d);
-            <a href="@DayHref(d)" class="@CellClass(d)" role="gridcell" aria-label="@Format.Long(d)">
+            @if (d > Clock.Today && day is null)
+            {
+                @* A future day without entries: nothing to open. *@
+                <div class="wt-cal-day wt-cal-future" role="gridcell" aria-label="@Format.Long(d)">
+                    <span class="wt-cal-num">@d.Day</span>
+                </div>
+            }
+            else
+            {
+                <a href="@DayHref(d)" class="@CellClass(d)" role="gridcell" aria-label="@Format.Long(d)">
                 <span class="wt-cal-num">@d.Day</span>
                 @if (day is { MealCount: > 0 })
                 {
@@ -42,6 +51,7 @@
                     <span class="wt-cal-kg">@kg kg</span>
                 }
             </a>
+            }
         }
     </div>
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
@@ -66,7 +76,7 @@
     private string DayHref(DateOnly d) => d == Clock.Today ? "/" : $"/day/{d:yyyy-MM-dd}";
 
     private string CellClass(DateOnly d) =>
-        "wt-cal-day" + (d == Clock.Today ? " wt-cal-today" : "") + (d > Clock.Today ? " wt-cal-future" : "");
+        "wt-cal-day" + (d == Clock.Today ? " wt-cal-today" : "") + (d > Clock.Today ? " wt-cal-ahead" : "");
 
     protected override void OnInitialized() => Changes.Changed += OnChanged;
 

@@ -14,9 +14,10 @@
             </div>
         }
         <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
-                      Immediate="true" Class="mb-3" AutoFocus="@(Meal is null)" />
+                      Immediate="true" Class="mb-3" AutoFocus="@(Meal is null)" OnKeyUp="OnKeyAsync" />
         @* No Min/Max: the field would silently clamp a typo; the service refuses it with a message instead. *@
         <MudNumericField T="int?" @bind-Value="_calories" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
+                         OnKeyUp="OnKeyAsync"
                          Variant="Variant.Outlined" Immediate="true" />
     </DialogContent>
     <DialogActions>
@@ -70,7 +71,26 @@
         }
     }
 
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_busy && !string.IsNullOrWhiteSpace(_title) && _calories is not null) await SaveAsync();
+    }
+
     private async Task DeleteAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await ConfirmAndDeleteAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ConfirmAndDeleteAsync()
     {
         var confirmed = await Dialogs.ShowMessageBoxAsync("Gericht löschen?", $"„{Meal!.Title}“ wird gelöscht.", yesText: "Löschen", cancelText: "Abbrechen");
         if (confirmed != true) return;

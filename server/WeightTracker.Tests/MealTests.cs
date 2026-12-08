@@ -168,4 +168,45 @@ public sealed class MealTests : IAsyncLifetime
     [InlineData(261)]
     public async Task Invalid_week_counts_are_refused(int count) =>
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/v1/weeks?count={count}")).StatusCode);
+
+    [Theory]
+    [InlineData("{\"date\":\"2026-06-15\",\"title\":\"Ohne Kalorien\"}")]
+    [InlineData("{\"title\":\"Ohne Tag\",\"calories\":100}")]
+    [InlineData("{\"date\":\"2026-06-15\",\"title\":\"A\\u0000B\",\"calories\":100}")]
+    public async Task Incomplete_or_broken_dishes_are_refused(string json)
+    {
+        var response = await _http.PostAsync("/api/v1/meals", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_edit_without_a_score_keeps_the_rating()
+    {
+        var meal = await AddAsync(Today, "Pizza", 900, 2, "Viel Fett");
+        var updated = await (await _http.PutAsJsonAsync($"/api/v1/meals/{meal.Id}", new { date = D(Today), title = "Pizza groß", calories = 1300 }))
+            .ReadAsync<MealDto>();
+        Assert.Equal(new MealDto(meal.Id, Today, "Pizza groß", 1300, 2, "Viel Fett"), updated);
+    }
+
+    [Fact]
+    public async Task A_blank_reason_is_stored_as_none()
+    {
+        var meal = await AddAsync(Today, "Apfel", 80, 5, "   ");
+        Assert.Null(meal.HealthReason);
+    }
+
+    [Theory]
+    [InlineData("1999-12-31")]
+    [InlineData("2026-06-17")]
+    public async Task Days_outside_the_range_are_refused(string day) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync($"/api/v1/days/{day}")).StatusCode);
+
+    [Fact]
+    public async Task The_running_week_ignores_dishes_after_today()
+    {
+        await AddAsync(Today, "Heute", 1000);
+        await AddAsync(Today.AddDays(1), "Morgen", 100);
+        var weeks = await (await _http.GetAsync($"/api/v1/weeks?count=1&to={D(Today)}")).ReadAsync<List<WeekDto>>();
+        Assert.Equal(1000, weeks.Single().AverageCalories);
+    }
 }
