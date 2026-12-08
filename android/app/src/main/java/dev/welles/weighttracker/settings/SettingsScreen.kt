@@ -1,5 +1,6 @@
 package dev.welles.weighttracker.settings
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import dev.welles.weighttracker.ui.WholeNumberField
 import dev.welles.weighttracker.ui.parseWhole
 import dev.welles.weighttracker.update.UpdateBanner
 import dev.welles.weighttracker.update.UpdateState
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,7 +141,14 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
     }
 
     fun disconnect() {
-        viewModelScope.launch { container.disconnect() }
+        viewModelScope.launch {
+            try {
+                container.disconnect()
+            } catch (e: IOException) {
+                Log.w("Settings", "Disconnect failed", e)
+                message("Die Verbindung konnte nicht getrennt werden.")
+            }
+        }
     }
 }
 
