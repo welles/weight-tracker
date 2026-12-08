@@ -1,9 +1,11 @@
+using WeightTracker.Server.Ai;
 using WeightTracker.Server.Services;
 
 namespace WeightTracker.Server.Api;
 
 /// <summary>Server version and the Android app it brings along.</summary>
-public sealed record MetaDto(string Version, string? Commit, AndroidAppInfo? App);
+/// <param name="Ai">The AI estimate is set up; otherwise dishes are only entered by hand.</param>
+public sealed record MetaDto(string Version, string? Commit, AndroidAppInfo? App, bool Ai);
 
 public sealed record ErrorDto(string Error);
 
@@ -43,9 +45,13 @@ public static class ApiEndpoints
             {
                 return Results.BadRequest(new ErrorDto(e.Message));
             }
+            catch (EstimateException e)
+            {
+                return Results.Json(new ErrorDto(e.Message), statusCode: StatusCodes.Status502BadGateway);
+            }
         });
 
-        api.MapGet("/meta", (AndroidApp android) => new MetaDto(AppVersion.Label, AppVersion.Commit, android.Get()));
+        api.MapGet("/meta", (AndroidApp android, IMealEstimator ai) => new MetaDto(AppVersion.Label, AppVersion.Commit, android.Get(), ai.Available));
 
         // The APK for the first install (linked in the web app) and the app's self-update. Never cached on the way:
         // Cloudflare caches *.apk by default, and a stale APK under a fresh version fails the checksum on every try.
@@ -66,6 +72,12 @@ public static class ApiEndpoints
         api.MapGet("/weights/stats", async (int days, ApiDate? to, WeightService weights, SettingsService settings, CancellationToken ct) =>
             await weights.StatsAsync(days, to?.Value, (await settings.GetAsync(ct)).TargetWeightKg, ct));
 
+        // The AI's proposal for a dish; nothing is saved until the client posts the accepted dish to /meals.
+        api.MapPost("/estimate", (EstimateRequest body, IMealEstimator ai, CancellationToken ct) =>
+        {
+            EstimateValidation.Validate(body);
+            return ai.EstimateAsync(body, ct);
+        });
         api.MapGet("/days/{date:regex(" + DatePattern + ")}", (DateOnly date, MealService meals, CancellationToken ct) => meals.DayAsync(date, ct));
         api.MapPost("/meals", async (MealInput body, MealService meals, CancellationToken ct) =>
         {

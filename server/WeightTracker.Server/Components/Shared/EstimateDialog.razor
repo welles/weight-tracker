@@ -1,0 +1,211 @@
+@* Entering a dish with the AI: describe it and/or add photos, get a proposal (maybe with questions), correct, accept. *@
+@implements IDisposable
+@using WeightTracker.Server.Ai
+@inject IMealEstimator Estimator
+@inject MealService Meals
+@inject ISnackbar Snackbar
+@inject ILogger<EstimateDialog> Log
+
+<MudDialog>
+    <TitleContent>Gericht eintragen</TitleContent>
+    <DialogContent>
+        @if (_busy)
+        {
+            <div class="wt-estimating">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Die KI schätzt … das kann bis zu einer Minute dauern.</MudText>
+            </div>
+        }
+        else if (_estimate is null)
+        {
+            <MudTextField @bind-Value="_description" Label="Was hast du gegessen?" Variant="Variant.Outlined" Lines="3" Sizing="InputSizing.Auto"
+                          Placeholder="z. B. zwei Scheiben Vollkornbrot mit Gouda und Gurke" MaxLength="EstimateValidation.MaxDescriptionLength"
+                          Immediate="true" AutoFocus="true" />
+            <div class="wt-photos mt-3">
+                @foreach (var photo in _photos)
+                {
+                    <div class="wt-photo">
+                        <img src="@photo.Preview" alt="Foto" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Foto entfernen" Class="wt-photo-remove"
+                                       OnClick="() => _photos.Remove(photo)" />
+                    </div>
+                }
+                @if (_photos.Count < EstimateValidation.MaxImages)
+                {
+                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="AddPhotosAsync" Accept="image/*" MaximumFileCount="EstimateValidation.MaxImages">
+                        <CustomContent Context="upload">
+                            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.PhotoCamera" Disabled="_loadingPhotos"
+                                       OnClick="upload.OpenFilePickerAsync">
+                                @(_loadingPhotos ? "Lädt …" : "Foto")
+                            </MudButton>
+                        </CustomContent>
+                    </MudFileUpload>
+                }
+            </div>
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
+                Gericht, Verpackung oder Nährwerttabelle – bis zu @EstimateValidation.MaxImages Fotos.
+            </MudText>
+        }
+        else
+        {
+            <div class="wt-rating mb-3">
+                <HealthSmiley Score="_estimate.HealthScore" Size="Size.Large" />
+                <MudText Typo="Typo.body2">@_estimate.HealthReason</MudText>
+            </div>
+            <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
+                          Immediate="true" Class="mb-3" />
+            <MudNumericField T="int?" @bind-Value="_calories" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
+                             Variant="Variant.Outlined" Immediate="true" />
+            @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">@_estimate.Basis</MudText>
+            }
+
+            @if (_estimate.Questions.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-4">Rückfragen – mit Antwort wird die Schätzung genauer</MudText>
+                @for (var i = 0; i < _estimate.Questions.Count; i++)
+                {
+                    var index = i;
+                    <MudTextField @bind-Value="_answers[index]" Label="@_estimate.Questions[index]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-2" />
+                }
+                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-2"
+                           OnClick="RefineAsync" Disabled="@(_answers.All(string.IsNullOrWhiteSpace))">Mit Antworten neu schätzen</MudButton>
+            }
+            else
+            {
+                <MudTextField @bind-Value="_correction" Label="Stimmt etwas nicht?" Placeholder="z. B. es war die doppelte Menge"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-4" />
+                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-1"
+                           OnClick="RefineAsync" Disabled="@string.IsNullOrWhiteSpace(_correction)">Neu schätzen</MudButton>
+            }
+        }
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Abbrechen</MudButton>
+        @if (_estimate is null)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="EstimateAsync"
+                       Disabled="@(_busy || _loadingPhotos || (string.IsNullOrWhiteSpace(_description) && _photos.Count == 0))">Schätzen</MudButton>
+        }
+        else
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync"
+                       Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || _calories is null)">Übernehmen</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] public IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public DateOnly Date { get; set; }
+
+    private sealed record Photo(string Base64, string Preview);
+
+    // Photos are scaled down in the browser before upload: the API reads at most about 1600 px anyway.
+    private const int PhotoSize = 1568;
+    private const long MaxPhotoBytes = 15 * 1024 * 1024;
+
+    private readonly CancellationTokenSource _cts = new();
+    private readonly List<Photo> _photos = [];
+    private string? _description;
+    private bool _busy, _loadingPhotos;
+    private string? _error;
+
+    private EstimateDto? _estimate;
+    private string[] _answers = [];
+    private string? _correction;
+    private string? _title;
+    private int? _calories;
+
+    private async Task AddPhotosAsync(IReadOnlyList<IBrowserFile>? files)
+    {
+        if (files is null) return;
+        _loadingPhotos = true;
+        _error = null;
+        try
+        {
+            foreach (var file in files.Take(EstimateValidation.MaxImages - _photos.Count))
+            {
+                var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize);
+                using var stream = new MemoryStream();
+                await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token);
+                var base64 = Convert.ToBase64String(stream.ToArray());
+                _photos.Add(new Photo(base64, $"data:image/jpeg;base64,{base64}"));
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or JSException)
+        {
+            Log.LogInformation(e, "Photo could not be read");
+            _error = "Das Foto konnte nicht gelesen werden.";
+        }
+        finally
+        {
+            _loadingPhotos = false;
+        }
+    }
+
+    private Task EstimateAsync() => RunAsync(new EstimateRequest(_description, Images()));
+
+    /// <summary>A second and last round: the answers or the correction together with the first proposal.</summary>
+    private Task RefineAsync()
+    {
+        var answers = _estimate!.Questions.Select((q, i) => new QuestionAnswer(q, _answers[i] ?? "")).ToList();
+        return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, _estimate, _correction));
+    }
+
+    private List<EstimateImage> Images() => _photos.Select(p => new EstimateImage(p.Base64)).ToList();
+
+    private async Task RunAsync(EstimateRequest request)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var estimate = await Estimator.EstimateAsync(request, _cts.Token);
+            _estimate = estimate;
+            _answers = new string[estimate.Questions.Count];
+            _correction = null;
+            _title = estimate.Title;
+            _calories = estimate.Calories;
+        }
+        catch (Exception e) when (e is ValidationException or EstimateException)
+        {
+            _error = e.Message;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_estimate is null || _calories is not { } calories) return;
+        try
+        {
+            await Meals.AddAsync(new MealInput(Date, _title ?? "", calories, _estimate.HealthScore, _estimate.HealthReason));
+            Snackbar.Add($"„{_title?.Trim()}“ eingetragen", Severity.Success);
+            Dialog.Close(DialogResult.Ok(true));
+        }
+        catch (ValidationException e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

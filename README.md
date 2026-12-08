@@ -49,5 +49,7 @@ Jeder Commit auf `main` ist ein Release: CI testet, baut das Image `ghcr.io/well
 | `CloudflareAccess__Audience` | AUD-Tag der Access-Application |
 | `CloudflareAccess__Enabled` | `false` nur lokal |
 | `ConnectionStrings__Default` | Standard `Data Source=/data/weight-tracker.db` |
+| `WeightTracker__Ai__ApiKey` | Claude-API-Key für die KI-Schätzung; ohne ihn werden Gerichte nur von Hand eingetragen |
+| `WeightTracker__Ai__Model`, `WeightTracker__Ai__Effort` | Standard `claude-opus-5-5`, `medium` |
 
 Daten liegen in `/data` (SQLite-Datenbank, Data-Protection-Keys).

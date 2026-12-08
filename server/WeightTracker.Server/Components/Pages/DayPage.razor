@@ -8,6 +8,7 @@
 @inject NavigationManager Navigation
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject WeightTracker.Server.Ai.IMealEstimator Estimator
 
 <PageTitle>@Title · Weight Tracker</PageTitle>
 
@@ -77,7 +78,15 @@
     }
 
     <div class="wt-actions">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Gericht eintragen</MudButton>
+        @if (Estimator.Available)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="EstimateAsync">Gericht eintragen</MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="AddAsync">Von Hand</MudButton>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Gericht eintragen</MudButton>
+        }
     </div>
 }
 
@@ -119,6 +128,10 @@
 
     private async Task OpenAsync(MealDto meal) =>
         await Dialogs.ShowAsync<MealDialog>(null, new DialogParameters<MealDialog> { { d => d.Meal, meal } }, Dialog);
+
+    private async Task EstimateAsync() =>
+        await Dialogs.ShowAsync<EstimateDialog>(null, new DialogParameters<EstimateDialog> { { d => d.Date, _date } },
+            Dialog with { BackdropClick = false });
 
     private async Task AddAsync() =>
         await Dialogs.ShowAsync<MealDialog>(null, new DialogParameters<MealDialog> { { d => d.Date, _date } }, Dialog);
