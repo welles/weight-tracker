@@ -8,8 +8,10 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- The morning reminder and the "calories today" notification (asked for when one of them is switched on). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Sets the reminder's alarms again after a reboot. No exact alarm permission: see notify/NotificationLogic.kt. -->
+    <!-- Sets the reminder's alarms again after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The morning reminder and the midnight refresh on time, see notify/Notifications.kt (schedule). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <application
         android:name=".WeightTrackerApp"

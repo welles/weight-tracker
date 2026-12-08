@@ -281,10 +281,14 @@ class Notifications(private val context: Context, private val container: AppCont
         return PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    /** Sets [alarm] on its way to [target] (see [nextWakeUp]); replaces the alarm's previous one. */
+    /**
+     * Sets [alarm] to fire at [target], also in Doze; replaces the alarm's previous one. Exact: inexact alarms
+     * (WorkManager, `setWindow`, `setAndAllowWhileIdle`) may come an hour late after a night on the nightstand.
+     * USE_EXACT_ALARM is granted at install; this app is not distributed through Play, whose policy limits it to
+     * alarm clocks and calendars.
+     */
     private fun schedule(alarm: Alarm, target: Instant) {
-        val wake = nextWakeUp(Instant.now(), target)
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.toEpochMilli(), broadcast(alarm.action, alarm.request, target))
+        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.toEpochMilli(), broadcast(alarm.action, alarm.request, target))
     }
 
     private fun cancel(alarm: Alarm) {
