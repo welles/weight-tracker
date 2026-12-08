@@ -99,7 +99,9 @@ html, body { margin: 0; }
 }
 .wt-cal-day:hover { border-color: var(--mud-palette-primary); }
 .wt-cal-today { border: 2px solid var(--mud-palette-primary); }
-.wt-cal-future { opacity: 0.45; pointer-events: none; }
+.wt-cal-future { opacity: 0.45; }
+/* Entered ahead (the phone may be a time zone ahead): dimmed but still opens. */
+.wt-cal-ahead { opacity: 0.6; }
 .wt-cal-num { font-size: 0.8rem; font-weight: 600; align-self: flex-start; padding-left: 4px; }
 .wt-cal-kcal { font-size: 0.8rem; font-weight: 600; }
 .wt-cal-kg { font-size: 0.7rem; color: var(--mud-palette-text-secondary); }

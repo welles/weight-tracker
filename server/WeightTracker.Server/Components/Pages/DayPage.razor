@@ -49,6 +49,11 @@
                                  HideSpinButtons="true"
                                  Variant="Variant.Text" Margin="Margin.Dense" Class="wt-weight-input" Immediate="true" OnKeyUp="OnWeightKeyAsync" />
                 <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="SaveWeightAsync" Disabled="@(_weightInput is null)">Eintragen</MudButton>
+                @if (_editWeight)
+                {
+                    <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" aria-label="Abbrechen" OnClick="() => _editWeight = false" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error" aria-label="Gewicht löschen" OnClick="DeleteWeightAsync" />
+                }
             }
         </div>
     </MudPaper>
@@ -123,6 +128,15 @@
     private async Task OnWeightKeyAsync(KeyboardEventArgs e)
     {
         if (e.Key == "Enter") await SaveWeightAsync();
+    }
+
+    private async Task DeleteWeightAsync()
+    {
+        if (await Dialogs.ShowMessageBoxAsync("Gewicht löschen?", $"Das Gewicht vom {Format.Day(_date, Clock.Today)} wird gelöscht.",
+                yesText: "Löschen", cancelText: "Abbrechen") != true) return;
+        await Weights.DeleteAsync(_date);
+        _editWeight = false;
+        _weightInput = null;
     }
 
     private async Task SaveWeightAsync()

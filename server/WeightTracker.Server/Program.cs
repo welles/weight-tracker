@@ -24,6 +24,8 @@ builder.Services.AddSingleton<ChangeNotifier>();
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<WeightService>();
 builder.Services.AddSingleton<MealService>();
+// The web app is German, also for MudBlazor's own messages ("Not a valid number").
+builder.Services.AddTransient<MudBlazor.MudLocalizer, WeightTracker.Server.Components.GermanMudLocalizer>();
 builder.Services.AddSingleton<AndroidApp>();
 builder.Services.AddCloudflareAccess(builder.Configuration);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
@@ -57,6 +59,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.UseForwardedHeaders();
+app.UseRequestLocalization("de-DE");
 app.MapGet("/healthz", () => Results.Ok("ok"));
 app.UseMiddleware<CloudflareAccessMiddleware>();
 app.UseApiErrors();
