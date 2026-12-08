@@ -20,8 +20,8 @@ namespace WeightTracker.Server.Data.Migrations
                     Date = table.Column<DateOnly>(type: "TEXT", nullable: false),
                     Title = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
                     Calories = table.Column<int>(type: "INTEGER", nullable: false),
-                    HealthScore = table.Column<int>(type: "INTEGER", nullable: false),
-                    HealthReason = table.Column<string>(type: "TEXT", maxLength: 2000, nullable: false)
+                    HealthScore = table.Column<int>(type: "INTEGER", nullable: true),
+                    HealthReason = table.Column<string>(type: "TEXT", maxLength: 2000, nullable: true)
                 },
                 constraints: table =>
                 {

@@ -55,6 +55,11 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.UseForwardedHeaders();
 app.MapGet("/healthz", () => Results.Ok("ok"));
 app.UseMiddleware<CloudflareAccessMiddleware>();
+// Unknown pages get the app's "not found" page; the API keeps its bare status codes.
+app.UseWhen(http => !http.Request.Path.StartsWithSegments("/api"),
+    web => web.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+// After the status code pages, so the re-executed "/not-found" is routed again.
+app.UseRouting();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapApi();

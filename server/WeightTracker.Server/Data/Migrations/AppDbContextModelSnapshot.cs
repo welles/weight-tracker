@@ -30,11 +30,10 @@ namespace WeightTracker.Server.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("HealthReason")
-                        .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("HealthScore")
+                    b.Property<int?>("HealthScore")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Title")
