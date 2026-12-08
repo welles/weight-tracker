@@ -13,7 +13,7 @@
         {
             <div class="wt-estimating">
                 <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Die KI schätzt … das dauert meist unter einer Minute.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@(_saving ? "Wird eingetragen …" : "Die KI schätzt … das dauert meist unter einer Minute.")</MudText>
             </div>
         }
         else if (_estimate is null)
@@ -33,7 +33,7 @@
                 @if (_photos.Count < EstimateValidation.MaxImages)
                 {
                     @* No MaximumFileCount: its message is English and it drops the whole pick; extra photos are skipped with a hint instead. *@
-                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="AddPhotosAsync" Accept="image/*" MaximumFileCount="20">
+                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="AddPhotosAsync" Accept="image/*" MaximumFileCount="1000">
                         <CustomContent Context="upload">
                             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.PhotoCamera" Disabled="_loadingPhotos"
                                        OnClick="upload.OpenFilePickerAsync">
@@ -118,7 +118,7 @@
     private readonly CancellationTokenSource _cts = new();
     private readonly List<Photo> _photos = [];
     private string? _description;
-    private bool _busy, _loadingPhotos;
+    private bool _busy, _saving, _loadingPhotos;
     private string? _error;
 
     private EstimateDto? _estimate;
@@ -131,34 +131,41 @@
     {
         if (files is null) return;
         _loadingPhotos = true;
-        _error = null;
+        List<string> problems = [];
         try
         {
             var free = EstimateValidation.MaxImages - _photos.Count;
-            if (files.Count > free) _error = $"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.";
+            if (files.Count > free) problems.Add($"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.");
             foreach (var file in files.Take(free))
             {
                 // Some Android pickers send no type; HEIC works where the browser can draw it (Safari).
                 if (file.ContentType is { Length: > 0 } type && !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                 {
-                    _error = "Das ist kein Foto.";
+                    problems.Add($"„{file.Name}“ ist kein Foto.");
                     continue;
                 }
-                // Blazor's scaling never returns for an image the browser cannot decode (e.g. HEIC in Chrome): give up after a while.
-                var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(PhotoTimeout, _cts.Token);
-                using var stream = new MemoryStream();
-                await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(PhotoTimeout, _cts.Token);
-                var base64 = Convert.ToBase64String(stream.ToArray());
-                _photos.Add(new Photo(base64, $"data:image/jpeg;base64,{base64}"));
+                try
+                {
+                    // Blazor's scaling never returns for an image the browser cannot decode (e.g. HEIC in Chrome): give up after a while.
+                    var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(PhotoTimeout, _cts.Token);
+                    using var stream = new MemoryStream();
+                    await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(PhotoTimeout, _cts.Token);
+                    var base64 = Convert.ToBase64String(stream.ToArray());
+                    _photos.Add(new Photo(base64, $"data:image/jpeg;base64,{base64}"));
+                }
+                catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
+                {
+                    Log.LogInformation(e, "Photo could not be read");
+                    problems.Add($"„{file.Name}“ konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.");
+                }
             }
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
-            Log.LogInformation(e, "Photo could not be read");
-            _error = "Das Foto konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.";
         }
         finally
         {
+            _error = problems.Count > 0 ? string.Join(" ", problems) : null;
             _loadingPhotos = false;
         }
     }
@@ -213,6 +220,7 @@
     {
         if (_busy || _estimate is null || _calories is not { } calories) return;
         _busy = true;
+        _saving = true;
         try
         {
             await Meals.AddAsync(new MealInput(Date, _title ?? "", calories, _estimate.HealthScore, _estimate.HealthReason));
@@ -225,7 +233,7 @@
         }
         finally
         {
-            _busy = false;
+            _busy = _saving = false;
         }
     }
 

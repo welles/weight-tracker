@@ -66,6 +66,42 @@ public sealed class ClaudeEstimatorTests
     }
 
     [Fact]
+    public async Task A_server_error_is_retried_once_but_a_rate_limit_is_not()
+    {
+        var calls = 0;
+        var (estimator, handler) = Create(_ => ++calls == 1
+            ? Json(HttpStatusCode.InternalServerError, new { type = "error", error = new { type = "api_error", message = "x" } })
+            : Message("end_turn", Text(Answer)));
+        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
+        Assert.Equal(2, handler.Bodies.Count);
+
+        var (limited, limitedHandler) = Create(_ =>
+        {
+            var response = Json(HttpStatusCode.TooManyRequests, new { type = "error", error = new { type = "rate_limit_error", message = "x" } });
+            response.Headers.Add("retry-after", "60");
+            return response;
+        });
+        var e = await Assert.ThrowsAsync<EstimateException>(() => limited.EstimateAsync(new EstimateRequest("Pizza")));
+        Assert.Contains("ausgelastet", e.Message);
+        Assert.Single(limitedHandler.Bodies);
+    }
+
+    [Fact]
+    public async Task Pausing_twice_gives_a_message()
+    {
+        var (estimator, handler) = Create(_ => Message("pause_turn"));
+        Assert.Contains("kein", (await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("Pizza")))).Message);
+        Assert.Equal(2, handler.Bodies.Count);
+    }
+
+    [Fact]
+    public async Task An_answer_of_the_wrong_shape_gives_a_message()
+    {
+        var (estimator, _) = Create(_ => Json(HttpStatusCode.OK, new { id = "x" }));
+        Assert.Contains("unlesbar", (await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("Pizza")))).Message);
+    }
+
+    [Fact]
     public async Task An_unreadable_answer_gives_a_message()
     {
         var (estimator, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.OK)
