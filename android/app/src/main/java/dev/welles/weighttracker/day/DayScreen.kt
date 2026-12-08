@@ -17,6 +17,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material3.AlertDialog
@@ -156,11 +158,12 @@ private fun Summary(day: Day, vm: DayViewModel) {
     }
 }
 
-/** The day's weight with a quick entry; editing it again replaces the value. */
+/** The day's weight with a quick entry; editing it again replaces the value or deletes it. */
 @Composable
 private fun DayWeight(day: Day, vm: DayViewModel) {
     var editing by rememberSaveable(day.date) { mutableStateOf(false) }
     var input by rememberSaveable(day.date) { mutableStateOf("") }
+    var confirmDelete by rememberSaveable(day.date) { mutableStateOf(false) }
     val busy by vm.busy.collectAsStateWithLifecycle()
     LaunchedEffect(vm, day.date) {
         vm.weightDone.collect { date ->
@@ -181,8 +184,22 @@ private fun DayWeight(day: Day, vm: DayViewModel) {
             val save = { parseWhole(input)?.let { vm.saveWeight(it) } }
             WholeNumberField(input, { input = it }, "Gewicht", "kg", Modifier.weight(1f), onDone = { if (!busy) save() })
             TextButton(onClick = { save() }, enabled = !busy && parseWhole(input) != null) { Text("Eintragen") }
-            if (editing) TextButton(onClick = { editing = false }) { Text("Abbrechen") }
+            // As in the web app: icons, the row is narrow.
+            if (editing) {
+                IconButton(onClick = { editing = false }) { Icon(Icons.Outlined.Close, "Abbrechen", Modifier.size(20.dp)) }
+                if (kg != null) {
+                    IconButton(onClick = { confirmDelete = true }, enabled = !busy) {
+                        Icon(Icons.Outlined.Delete, "Gewicht löschen", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
         }
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            "Gewicht löschen?", "Das Gewicht vom ${Format.day(day.date, LocalDate.now())} wird gelöscht.", "Löschen",
+            onConfirm = vm::deleteWeight, onDismiss = { confirmDelete = false },
+        )
     }
 }
 

@@ -41,7 +41,7 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
     private val _weightDone = Channel<LocalDate>(Channel.BUFFERED)
     private val _mealDone = Channel<Unit>(Channel.BUFFERED)
 
-    /** The weight of this day was saved: the entry closes. */
+    /** The weight of this day was saved or deleted: the entry closes. */
     val weightDone: Flow<LocalDate> = _weightDone.receiveAsFlow()
 
     /** A dish was saved or deleted: its dialog closes. */
@@ -98,6 +98,17 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
     fun saveWeight(kg: Int) {
         val date = _date.value
         write({ _busy.value = it }, { api.setWeight(date, kg) }, { _weightDone.trySend(date) })
+    }
+
+    fun deleteWeight() {
+        val date = _date.value
+        write({ _busy.value = it }, {
+            val deleted = api.deleteWeight(date)
+            message(
+                if (deleted) "Gewicht vom ${Format.day(date, LocalDate.now())} gelöscht"
+                else "Für diesen Tag ist kein Gewicht mehr eingetragen.",
+            )
+        }, { _weightDone.trySend(date) })
     }
 
     /** A new dish by hand ([meal] null) or a changed one; the AI's rating stays with the dish. */
