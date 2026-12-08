@@ -55,11 +55,11 @@ public sealed class EstimateTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_failing_ai_gives_502_with_a_message()
+    public async Task A_failing_ai_gives_503_with_a_message()
     {
         _ai.Fail = new EstimateException("Die KI ist gerade nicht erreichbar.");
         var response = await _http.PostAsJsonAsync("/api/v1/estimate", new EstimateRequest("Pizza"));
-        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal("Die KI ist gerade nicht erreichbar.", (await response.Content.ReadFromJsonAsync<ErrorDto>())!.Error);
     }
 
@@ -133,6 +133,12 @@ public sealed class PromptTests
 
     [Fact]
     public void The_final_round_has_no_questions() => Assert.Empty(Prompts.Parse(Answer, final: true).Questions);
+
+    [Theory]
+    [InlineData("Hier die Antwort: {0}")]
+    [InlineData("```json\n{0}\n```")]
+    public void Text_around_the_json_is_ignored(string format) =>
+        Assert.Equal(Prompts.Parse(Answer, false).Calories, Prompts.Parse(string.Format(format, Answer), false).Calories);
 
     [Theory]
     [InlineData(null)]

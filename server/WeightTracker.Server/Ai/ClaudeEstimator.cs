@@ -128,17 +128,16 @@ public sealed class ClaudeEstimator(
         deadline.CancelAfter(_budget);
         try
         {
-            var response = await CreateAsync(parameters, deadline.Token);
+            var response = await CreateAsync(parameters, started, deadline.Token);
             Log(response);
             // The search loop hit the server's iteration limit (rare with at most 5 searches): estimate once more from what
             // the model knows, without searching, instead of resuming a turn full of search results.
-            // Only with enough time left: a re-ask without it would just run out of time, billed twice.
-            if (response.StopReason == "pause_turn" && started.Elapsed < _budget - TimeSpan.FromSeconds(25))
+            if (response.StopReason == "pause_turn" && TimeLeft(started))
             {
                 log.LogWarning("Estimate paused after searching; asking again without search");
                 List<BetaContentBlockParam> again = [.. content, new BetaTextBlockParam { Text = Prompts.NoSearch }];
                 response = await CreateAsync(parameters with { Tools = null, Messages = [new BetaUserMessageParam { Content = again }] },
-                    deadline.Token);
+                    started, deadline.Token);
                 Log(response);
             }
             if (response.StopReason == "pause_turn")
@@ -170,13 +169,16 @@ public sealed class ClaudeEstimator(
     /// One request, retried once after a second on a server or connection error. A rate limit (429) is not waited out:
     /// the user gets "ausgelastet" right away instead of a spinner until the deadline.
     /// </summary>
-    private async Task<BetaMessage> CreateAsync(MessageCreateParams parameters, CancellationToken ct)
+    /// <summary>Whether a second request has a chance: without it, it would just run out of time, billed twice.</summary>
+    private bool TimeLeft(System.Diagnostics.Stopwatch started) => started.Elapsed < _budget - TimeSpan.FromSeconds(25);
+
+    private async Task<BetaMessage> CreateAsync(MessageCreateParams parameters, System.Diagnostics.Stopwatch started, CancellationToken ct)
     {
         try
         {
             return await _client.Value.Beta.Messages.Create(parameters, ct);
         }
-        catch (Exception e) when (!ct.IsCancellationRequested
+        catch (Exception e) when (!ct.IsCancellationRequested && TimeLeft(started)
                                   && e is Anthropic5xxException or AnthropicOverloadedException or AnthropicIOException or HttpRequestException)
         {
             log.LogInformation(e, "Claude request failed; trying once more");

@@ -114,6 +114,8 @@
     private const int PhotoSize = 1568;
     private const long MaxPhotoBytes = 15 * 1024 * 1024;
     private const int PreviewSize = 160;
+    // Each unreadable photo takes the decode timeout: a pick of many (HEIC in Chrome) stops after a few.
+    private const int MaxPhotoFailures = 2;
     private static readonly TimeSpan DecodeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(60);
 
@@ -125,6 +127,7 @@
 
     private EstimateDto? _estimate;
     private string[] _answers = [];
+    private List<QuestionAnswer> _answered = [];
     private string? _correction;
     private string? _title;
     private int? _calories;
@@ -137,15 +140,19 @@
         List<string> problems = [];
         try
         {
+            var failures = 0;
             for (var i = 0; i < files.Count; i++)
             {
-                if (_photos.Count == EstimateValidation.MaxImages)
+                if (_photos.Count == EstimateValidation.MaxImages || failures == MaxPhotoFailures)
                 {
-                    problems.Add($"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.");
+                    problems.Add(_photos.Count == EstimateValidation.MaxImages
+                        ? $"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen."
+                        : "Die übrigen Fotos wurden weggelassen.");
                     break;
                 }
                 if (await ReadPhotoAsync(files[i]) is { } problem)
                 {
+                    failures++;
                     problems.Add(problem);
                     _error = string.Join(" ", problems);
                 }
@@ -219,6 +226,8 @@
     private Task RefineAsync()
     {
         var answers = _estimate!.Questions.Select((q, i) => new QuestionAnswer(q, _answers[i] ?? "")).ToList();
+        // A later correction keeps the answers of the round before (there are no new questions after it).
+        if (answers.Count == 0) answers = _answered;
         // The proposal as the user edited it, so a corrected title or calorie count is not overwritten.
         var previous = _estimate with { Title = string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title.Trim(), Calories = _calories ?? _estimate.Calories };
         return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction));
@@ -235,6 +244,7 @@
         {
             var estimate = await Estimator.EstimateAsync(request, _cts.Token);
             _estimate = estimate;
+            _answered = request.Answers?.ToList() ?? [];
             _answers = new string[estimate.Questions.Count];
             _correction = null;
             _title = estimate.Title;
