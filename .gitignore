@@ -1,0 +1,24 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+*.db
+*.db-shm
+*.db-wal
+keys-dev/
+TestResults/
+
+# The Android app CI puts into the image (android-dist/), never committed
+android-dist/*
+!android-dist/.gitkeep
+
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+android/build/
+*.jks
+*.keystore

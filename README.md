@@ -1,0 +1,53 @@
+# Weight Tracker
+
+Simpler, minimalistischer Kalorien- und Gewichtstracker für mich allein: Web-App (`https://weight.welles.app`) und native Android-App mit demselben Funktionsumfang. Das Gewicht wird einmal am Tag in ganzen Kilo eingetragen, Gerichte nur mit Titel, Kalorien und einer Gesundheitsbewertung (1–5) – keine Uhrzeit, keine Mahlzeiten, keine Makronährstoffe.
+
+| Teil | Technik |
+|---|---|
+| Server + Web | .NET 10, ASP.NET Core, Blazor Server, MudBlazor, EF Core + SQLite |
+| Android | Kotlin, Jetpack Compose, OkHttp (`android/`) |
+
+## Struktur
+
+```
+server/
+  WeightTracker.Server/   Host, Web-App (Components/), JSON-API für die App (Api/), Daten (Data/), Logik (Services/)
+  WeightTracker.Tests/    xUnit v3, der echte Server über HTTP auf einer temporären SQLite-Datei
+android/                  Android-App
+Dockerfile                Image mit Server und der Android-App desselben Commits
+```
+
+## Lokal entwickeln
+
+Voraussetzung: .NET SDK 10.
+
+```bash
+cd server && dotnet test --solution WeightTracker.slnx
+```
+
+Server starten (Datenbank `server/WeightTracker.Server/weight-tracker-dev.db`, Cloudflare-Prüfung aus):
+
+```bash
+cd server && dotnet run --project WeightTracker.Server
+```
+
+Web-App: <http://localhost:5090>, Health-Check: <http://localhost:5090/healthz>.
+
+Neue EF-Migration nach Modelländerungen (ein Test schlägt fehl, wenn sie fehlt):
+
+```bash
+cd server && dotnet tool restore && dotnet ef migrations add <Name> -p WeightTracker.Server -o Data/Migrations
+```
+
+## Betrieb
+
+Jeder Commit auf `main` ist ein Release: CI testet, baut das Image `ghcr.io/welles/weight-tracker:sha-<commit>` und bittet `welles/nixos-config`, den Stack `weight_tracker` darauf umzustellen. Der Server läuft hinter dem Cloudflare Tunnel; Cloudflare Access ist der einzige Login (Browser: Google, App: Service-Token des Geräts). Der Server prüft das Access-JWT zusätzlich selbst.
+
+| Umgebungsvariable | Zweck |
+|---|---|
+| `CloudflareAccess__TeamDomain` | z. B. `nicowelles.cloudflareaccess.com` |
+| `CloudflareAccess__Audience` | AUD-Tag der Access-Application |
+| `CloudflareAccess__Enabled` | `false` nur lokal |
+| `ConnectionStrings__Default` | Standard `Data Source=/data/weight-tracker.db` |
+
+Daten liegen in `/data` (SQLite-Datenbank, Data-Protection-Keys).
