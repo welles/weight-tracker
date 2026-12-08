@@ -39,6 +39,14 @@ Neue EF-Migration nach Modelländerungen (ein Test schlägt fehl, wenn sie fehlt
 cd server && dotnet tool restore && dotnet ef migrations add <Name> -p WeightTracker.Server -o Data/Migrations
 ```
 
+Android-App (Android SDK unter `$ANDROID_HOME`, JDK 21+):
+
+```bash
+cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+Die App verbindet sich beim ersten Start per QR-Code oder eingefügtem JSON aus der Web-App (Einstellungen › Geräte verbinden). Debug-Builds (`dev.welles.weighttracker.debug`) dürfen per HTTP mit einem lokalen Server sprechen, z. B. `{"url": "http://10.0.2.2:5090"}` im Emulator. Release-Builds werden mit `WT_KEYSTORE_FILE`, `WT_KEYSTORE_PASSWORD`, `WT_KEY_ALIAS`, `WT_KEY_PASSWORD` signiert; `versionCode`/`versionName` kommen als Gradle-Properties (`-PversionCode=… -PversionName=…`).
+
 ## Betrieb
 
 Jeder Commit auf `main` ist ein Release: CI testet, baut das Image `ghcr.io/welles/weight-tracker:sha-<commit>` und bittet `welles/nixos-config`, den Stack `weight_tracker` darauf umzustellen. Der Server läuft hinter dem Cloudflare Tunnel; Cloudflare Access ist der einzige Login (Browser: Google, App: Service-Token des Geräts). Der Server prüft das Access-JWT zusätzlich selbst.
