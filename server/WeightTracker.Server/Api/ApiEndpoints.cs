@@ -66,6 +66,23 @@ public static class ApiEndpoints
         api.MapGet("/weights/stats", async (int days, ApiDate? to, WeightService weights, SettingsService settings, CancellationToken ct) =>
             await weights.StatsAsync(days, to?.Value, (await settings.GetAsync(ct)).TargetWeightKg, ct));
 
+        api.MapGet("/days/{date:regex(" + DatePattern + ")}", (DateOnly date, MealService meals, CancellationToken ct) => meals.DayAsync(date, ct));
+        api.MapPost("/meals", async (MealInput body, MealService meals, CancellationToken ct) =>
+        {
+            var meal = await meals.AddAsync(body, ct);
+            return Results.Created($"/api/v1/meals/{meal.Id}", meal);
+        });
+        api.MapGet("/meals/{id:int}", async (int id, MealService meals, CancellationToken ct) =>
+            await meals.GetAsync(id, ct) is { } meal ? Results.Ok(meal) : Results.NotFound());
+        api.MapPut("/meals/{id:int}", async (int id, MealInput body, MealService meals, CancellationToken ct) =>
+            await meals.UpdateAsync(id, body, ct) is { } meal ? Results.Ok(meal) : Results.NotFound());
+        api.MapDelete("/meals/{id:int}", async (int id, MealService meals, CancellationToken ct) =>
+            await meals.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound());
+        api.MapGet("/calendar/{year:int}/{month:int}", (int year, int month, MealService meals, CancellationToken ct) =>
+            meals.MonthAsync(year, month, ct));
+        // Calories vs. weight: the last `count` calendar weeks up to the one of `to` (the client's today).
+        api.MapGet("/weeks", (int count, ApiDate? to, MealService meals, CancellationToken ct) => meals.WeeksAsync(count, to?.Value, ct));
+
         return api;
     }
 

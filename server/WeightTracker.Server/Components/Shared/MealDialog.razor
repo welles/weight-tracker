@@ -1,0 +1,80 @@
+@* A dish: its AI rating with the reason, title and calories to correct, delete. Without Meal: a dish entered by hand. *@
+@inject MealService Meals
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>@(Meal is null ? "Gericht eintragen" : "Gericht")</TitleContent>
+    <DialogContent>
+        @if (Meal?.HealthScore is { } score)
+        {
+            <div class="wt-rating mb-4">
+                <HealthSmiley Score="score" Size="Size.Large" />
+                <MudText Typo="Typo.body2">@Meal.HealthReason</MudText>
+            </div>
+        }
+        <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
+                      Immediate="true" Class="mb-3" AutoFocus="@(Meal is null)" />
+        @* No Min/Max: the field would silently clamp a typo; the service refuses it with a message instead. *@
+        <MudNumericField T="int?" @bind-Value="_calories" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
+                         Variant="Variant.Outlined" Immediate="true" />
+    </DialogContent>
+    <DialogActions>
+        @if (Meal is not null)
+        {
+            <MudButton Color="Color.Error" OnClick="DeleteAsync" Disabled="_busy" Class="mr-auto">Löschen</MudButton>
+        }
+        <MudButton OnClick="() => Dialog.Cancel()">Abbrechen</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || _calories is null)">
+            Speichern
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] public IMudDialogInstance Dialog { get; set; } = null!;
+
+    /// <summary>The dish to edit; null for a new one on <see cref="Date"/>.</summary>
+    [Parameter] public MealDto? Meal { get; set; }
+
+    [Parameter] public DateOnly Date { get; set; }
+
+    private string _title = "";
+    private int? _calories;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        _title = Meal?.Title ?? "";
+        _calories = Meal?.Calories;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_calories is not { } calories) return;
+        _busy = true;
+        try
+        {
+            if (Meal is null) await Meals.AddAsync(new MealInput(Date, _title, calories));
+            else if (await Meals.UpdateAsync(Meal.Id, new MealInput(Meal.Date, _title, calories, Meal.HealthScore, Meal.HealthReason)) is null)
+                Snackbar.Add("Das Gericht gibt es nicht mehr.", Severity.Warning);
+            Dialog.Close(DialogResult.Ok(true));
+        }
+        catch (ValidationException e)
+        {
+            Snackbar.Add(e.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Gericht löschen?", $"„{Meal!.Title}“ wird gelöscht.", yesText: "Löschen", cancelText: "Abbrechen");
+        if (confirmed != true) return;
+        await Meals.DeleteAsync(Meal.Id);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+}

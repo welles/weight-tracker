@@ -1,0 +1,27 @@
+@* The health score as a smiley: 1 sad and red … 5 happy and green. Takes a day's mean too (rounded). *@
+
+@if (Score is { } score)
+{
+    var level = Math.Clamp((int)Math.Round(score, MidpointRounding.AwayFromZero), 1, 5);
+    <span class="wt-smiley wt-score-@level" title="@Title(score)" role="img" aria-label="@Title(score)">
+        <MudIcon Icon="@Icons[level - 1]" Size="Size" />
+    </span>
+}
+
+@code {
+    private static readonly string[] Icons =
+    [
+        MudBlazor.Icons.Material.Filled.SentimentVeryDissatisfied,
+        MudBlazor.Icons.Material.Filled.SentimentDissatisfied,
+        MudBlazor.Icons.Material.Filled.SentimentNeutral,
+        MudBlazor.Icons.Material.Filled.SentimentSatisfied,
+        MudBlazor.Icons.Material.Filled.SentimentVerySatisfied,
+    ];
+
+    /// <summary>1 … 5, or a mean; nothing is shown without a score.</summary>
+    [Parameter] public double? Score { get; set; }
+
+    [Parameter] public Size Size { get; set; } = Size.Medium;
+
+    private static string Title(double score) => $"Gesundheit {Format.Number(score, score % 1 == 0 ? 0 : 1)} von 5";
+}

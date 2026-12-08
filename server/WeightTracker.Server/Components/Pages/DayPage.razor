@@ -1,0 +1,149 @@
+@page "/"
+@page "/day/{DateText}"
+@implements IDisposable
+@inject MealService Meals
+@inject WeightService Weights
+@inject ChangeNotifier Changes
+@inject Clock Clock
+@inject NavigationManager Navigation
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@Title · Weight Tracker</PageTitle>
+
+<div class="wt-day-header">
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Vorheriger Tag" Href="@DayHref(_date.AddDays(-1))" />
+    <div class="wt-day-title">
+        <MudText Typo="Typo.h6" HtmlTag="h1">@Title</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@Format.Long(_date)</MudText>
+    </div>
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Nächster Tag" Href="@DayHref(_date.AddDays(1))" Disabled="@(_date >= Clock.Today)" />
+</div>
+
+@if (_day is { } day)
+{
+    <MudPaper Class="wt-card" Elevation="0">
+        <div class="wt-summary">
+            <div>
+                <span class="wt-summary-kcal @(day.Exceeded ? "wt-bad" : "")">@Format.Number(day.TotalCalories)</span>
+                <span class="wt-summary-goal">/ @Format.Number(day.Goal) kcal</span>
+            </div>
+            <HealthSmiley Score="day.AverageScore" Size="Size.Large" />
+        </div>
+        <MudProgressLinear Value="@Math.Min(100, day.Goal == 0 ? 100 : 100.0 * day.TotalCalories / day.Goal)" Rounded="true" Size="Size.Medium"
+                           Color="@(day.Exceeded ? Color.Error : Color.Primary)" Class="my-2" />
+        <MudText Typo="Typo.body2" Class="@(day.Exceeded ? "wt-bad" : "")" Color="@(day.Exceeded ? Color.Inherit : Color.Secondary)">
+            @(day.Exceeded ? $"{Format.Number(day.TotalCalories - day.Goal)} kcal über dem Ziel" : $"noch {Format.Number(day.Goal - day.TotalCalories)} kcal")
+        </MudText>
+
+        <div class="wt-day-weight">
+            <MudIcon Icon="@Icons.Material.Outlined.MonitorWeight" Size="Size.Small" Color="Color.Secondary" />
+            @if (day.WeightKg is { } kg && !_editWeight)
+            {
+                <span>@kg kg</span>
+                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" aria-label="Gewicht ändern" OnClick="() => { _weightInput = kg; _editWeight = true; }" />
+            }
+            else
+            {
+                <MudNumericField T="int?" @bind-Value="_weightInput" Placeholder="Gewicht" Adornment="Adornment.End" AdornmentText="kg"
+                                 HideSpinButtons="true"
+                                 Variant="Variant.Text" Margin="Margin.Dense" Class="wt-weight-input" Immediate="true" OnKeyUp="OnWeightKeyAsync" />
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="SaveWeightAsync" Disabled="@(_weightInput is null)">Eintragen</MudButton>
+            }
+        </div>
+    </MudPaper>
+
+    @if (day.Meals.Count > 0)
+    {
+        <MudPaper Class="wt-card wt-list" Elevation="0">
+            @foreach (var meal in day.Meals)
+            {
+                <button type="button" class="wt-list-row wt-meal" @onclick="() => OpenAsync(meal)">
+                    <span class="wt-meal-title">@meal.Title</span>
+                    <span class="wt-list-value">@Format.Number(meal.Calories) kcal</span>
+                    <span class="wt-meal-score"><HealthSmiley Score="meal.HealthScore" /></span>
+                </button>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="wt-empty">Noch keine Gerichte an diesem Tag.</MudText>
+    }
+
+    <div class="wt-actions">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Gericht eintragen</MudButton>
+    </div>
+}
+
+@code {
+    /// <summary>yyyy-MM-dd; today without.</summary>
+    [Parameter] public string? DateText { get; set; }
+
+    private DateOnly _date;
+    private DayDto? _day;
+    private int? _weightInput;
+    private bool _editWeight;
+
+    private string Title => (Clock.Today.DayNumber - _date.DayNumber) switch
+    {
+        0 => "Heute",
+        1 => "Gestern",
+        _ => Format.Day(_date, Clock.Today),
+    };
+
+    private string DayHref(DateOnly d) => d == Clock.Today ? "/" : $"/day/{d:yyyy-MM-dd}";
+
+    protected override void OnInitialized() => Changes.Changed += OnChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (DateText is null) _date = Clock.Today;
+        else if (DateOnly.TryParseExact(DateText, "yyyy-MM-dd", out var d) && d <= Clock.Today.AddDays(1) && d >= WeightTracker.Server.Data.Limits.MinDate) _date = d;
+        else
+        {
+            Navigation.NavigateTo("/", replace: true);
+            return;
+        }
+        _editWeight = false;
+        _weightInput = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _day = await Meals.DayAsync(_date);
+
+    private async Task OpenAsync(MealDto meal) =>
+        await Dialogs.ShowAsync<MealDialog>(null, new DialogParameters<MealDialog> { { d => d.Meal, meal } }, Dialog);
+
+    private async Task AddAsync() =>
+        await Dialogs.ShowAsync<MealDialog>(null, new DialogParameters<MealDialog> { { d => d.Date, _date } }, Dialog);
+
+    private static readonly DialogOptions Dialog = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+    private async Task OnWeightKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SaveWeightAsync();
+    }
+
+    private async Task SaveWeightAsync()
+    {
+        if (_weightInput is not { } kg) return;
+        try
+        {
+            await Weights.SetAsync(_date, kg);
+            _editWeight = false;
+        }
+        catch (ValidationException e)
+        {
+            Snackbar.Add(e.Message, Severity.Error);
+        }
+    }
+
+    private void OnChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Changes.Changed -= OnChanged;
+}
