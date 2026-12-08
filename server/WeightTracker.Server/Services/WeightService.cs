@@ -39,8 +39,12 @@ public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock cloc
 {
     public const int TrendDays = 7;
 
+    /// <exception cref="ValidationException">Invalid range.</exception>
     public async Task<IReadOnlyList<WeightDto>> ListAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
     {
+        clock.EnsureValidDay(from);
+        clock.EnsureValidDay(to);
+        if (from > to) throw new ValidationException("Ungültiger Zeitraum.");
         await using var ctx = await db.CreateDbContextAsync(ct);
         return await ctx.Weights.AsNoTracking()
             .Where(w => w.Date >= from && w.Date <= to)
@@ -93,10 +97,16 @@ public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock cloc
 
         // The range plus the days its first trend values reach back to.
         var weights = await upToEnd.Where(w => w.Date >= start.AddDays(1 - TrendDays)).OrderBy(w => w.Date).ToListAsync(ct);
-        var points = weights.Where(w => w.Date >= start)
-            .Select(w => new WeightPointDto(w.Date, w.Kg,
-                weights.Where(o => o.Date > w.Date.AddDays(-TrendDays) && o.Date <= w.Date).Average(o => o.Kg)))
-            .ToList();
+        // Trend as a sliding window over the sorted weights: linear also for years of data.
+        var points = new List<WeightPointDto>();
+        var (lo, sum) = (0, 0);
+        for (var i = 0; i < weights.Count; i++)
+        {
+            sum += weights[i].Kg;
+            while (weights[lo].Date <= weights[i].Date.AddDays(-TrendDays)) sum -= weights[lo++].Kg;
+            if (weights[i].Date >= start)
+                points.Add(new WeightPointDto(weights[i].Date, weights[i].Kg, (double)sum / (i - lo + 1)));
+        }
 
         var latest = await upToEnd.OrderByDescending(w => w.Date).FirstOrDefaultAsync(ct);
         async Task<int?> ChangeSince(int daysBack)
