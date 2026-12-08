@@ -280,7 +280,6 @@ class Notifications(private val context: Context, private val container: AppCont
 
     private data class Saved(val kg: Int, val existed: Boolean)
 
-    /** The reminder of [date]; with an [error] it replaces the shown one quietly (also ending the reply's spinner). */
     /** A reminder of an earlier day (its timeout runs on elapsed time, so a clock or zone change can outlast it). */
     private fun dropStaleReminder() {
         val today = LocalDate.now().toString()
@@ -290,6 +289,7 @@ class Notifications(private val context: Context, private val container: AppCont
         }
     }
 
+    /** The reminder of [date]; with an [error] it replaces the shown one quietly (also ending the reply's spinner). */
     private fun showReminder(date: LocalDate, error: String?) {
         if (!permitted()) return manager.cancel(ID_REMINDER)
         val input = RemoteInput.Builder(KEY_WEIGHT).setLabel("Gewicht in kg").build()
