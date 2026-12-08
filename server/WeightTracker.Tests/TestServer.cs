@@ -12,7 +12,9 @@ using WeightTracker.Server.Security;
 namespace WeightTracker.Tests;
 
 /// <summary>The real server over HTTP, on a temporary SQLite file.</summary>
-public sealed class TestServer(bool cloudflareAccess = false, string? androidAppPath = null, Action<IServiceCollection>? services = null)
+public sealed class TestServer(
+    bool cloudflareAccess = false, string? androidAppPath = null, Action<IServiceCollection>? services = null,
+    IReadOnlyDictionary<string, string>? settings = null)
     : WebApplicationFactory<Program>
 {
     public const string TeamDomain = "wt-test.cloudflareaccess.com";
@@ -37,6 +39,7 @@ public sealed class TestServer(bool cloudflareAccess = false, string? androidApp
         builder.UseSetting("CloudflareAccess:Audience", Audience);
         builder.UseSetting("WeightTracker:AndroidAppPath", androidAppPath ?? Path.Combine(Path.GetTempPath(), "wt-test-no-android"));
         builder.UseSetting("WeightTracker:DataProtectionKeysPath", Path.Combine(Path.GetTempPath(), "wt-test-keys"));
+        foreach (var (key, value) in settings ?? new Dictionary<string, string>()) builder.UseSetting(key, value);
         builder.ConfigureServices(s =>
         {
             s.Replace(ServiceDescriptor.Singleton<ICloudflareKeyProvider>(new StaticKeyProvider(SigningKey)));

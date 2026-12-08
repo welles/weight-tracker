@@ -7,6 +7,7 @@ using WeightTracker.Server.Ai;
 using WeightTracker.Server.Api;
 using WeightTracker.Server.Components;
 using WeightTracker.Server.Data;
+using WeightTracker.Server.Devices;
 using WeightTracker.Server.Security;
 using WeightTracker.Server.Services;
 
@@ -31,6 +32,7 @@ builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions
 builder.Services.AddSingleton<IMealEstimator>(sp => new ClaudeEstimator(
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>(), sp.GetRequiredService<ILogger<ClaudeEstimator>>(),
     sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<DeviceTokens>();
 builder.Services.AddSingleton<AndroidApp>();
 builder.Services.AddCloudflareAccess(builder.Configuration);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
@@ -76,6 +78,7 @@ app.UseRouting();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapApi();
+app.MapDeviceEndpoints();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();
