@@ -30,11 +30,19 @@ fun nextOccurrence(after: Instant, time: LocalTime, zone: ZoneId): ZonedDateTime
 /** The next local midnight after [after] (the start of the next day, also where midnight falls into a DST gap). */
 fun nextMidnight(after: Instant, zone: ZoneId): ZonedDateTime = LocalDate.ofInstant(after, zone).plusDays(1).atStartOfDay(zone)
 
-/** A wake-up this close before the target counts as the target. */
-private val DUE_MARGIN = Duration.ofMinutes(1)
+/** How long after its time a missed reminder (phone off, app force-stopped) is still caught up, on the same day. */
+val CATCH_UP_WINDOW: Duration = Duration.ofHours(4)
 
-/** Whether an alarm firing [now] is (about) at [target] rather than a step on the way. */
-fun isDue(now: Instant, target: Instant): Boolean = !now.isBefore(target.minus(DUE_MARGIN))
+/**
+ * Whether the reminder of [now]'s day was missed and is still worth showing: its time has passed, less than
+ * [CATCH_UP_WINDOW] ago and on the same day, and it was not [handled] today.
+ */
+fun missedReminder(now: ZonedDateTime, time: LocalTime, handled: LocalDate?): Boolean {
+    val today = now.toLocalDate()
+    if (handled == today) return false
+    val due = ZonedDateTime.of(today, time, now.zone)
+    return !now.isBefore(due) && now.isBefore(due.plus(CATCH_UP_WINDOW))
+}
 
 /** "1.240 / 1.500 kcal · noch 260" or, over the goal, "1.720 / 1.500 kcal · 220 zu viel". */
 fun caloriesText(total: Int, goal: Int): String {

@@ -31,7 +31,8 @@ class NotificationReceiver : BroadcastReceiver() {
             Notifications.ACTION_REMINDER_ALARM -> alarm(context, intent, Notifications.Alarm.Reminder)
             Notifications.ACTION_MIDNIGHT_ALARM -> alarm(context, intent, Notifications.Alarm.Midnight)
             Notifications.ACTION_ENTER_WEIGHT -> {
-                val date = intent.getStringExtra(Notifications.EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return
+                // Without a readable day the answer still counts for today (and ends the reply's spinner).
+                val date = intent.getStringExtra(Notifications.EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifications.KEY_WEIGHT)
                 handle(context) { it.enterWeight(date, text) }
             }

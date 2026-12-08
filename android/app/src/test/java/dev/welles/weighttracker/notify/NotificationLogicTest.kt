@@ -2,6 +2,7 @@ package dev.welles.weighttracker.notify
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -61,11 +62,19 @@ class NotificationLogicTest {
     }
 
     @Test
-    fun anAlarmIsDueFromAMinuteBeforeItsTarget() {
-        val target = at("2026-12-08T07:30")
-        assertTrue(isDue(at("2026-12-08T07:29:30"), target))
-        assertTrue(isDue(at("2026-12-08T07:31"), target))
-        assertFalse(isDue(at("2026-12-08T07:28"), target))
+    fun aMissedReminderIsCaughtUpOnItsDayOnly() {
+        fun missed(now: String, handled: LocalDate? = null, time: LocalTime = DEFAULT_REMINDER_TIME) =
+            missedReminder(LocalDateTime.parse(now).atZone(berlin), time, handled)
+        val today = LocalDate.of(2026, 12, 8)
+        assertFalse(missed("2026-12-08T07:29"))
+        assertTrue(missed("2026-12-08T07:30"))
+        assertTrue(missed("2026-12-08T11:29"))
+        assertFalse(missed("2026-12-08T11:30"))
+        assertFalse(missed("2026-12-08T09:00", handled = today))
+        assertTrue(missed("2026-12-08T09:00", handled = today.minusDays(1)))
+        // A late reminder is not caught up after midnight.
+        assertTrue(missed("2026-12-08T23:30", time = LocalTime.of(22, 0)))
+        assertFalse(missed("2026-12-09T01:00", time = LocalTime.of(22, 0)))
     }
 
     @Test
