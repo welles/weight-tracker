@@ -20,6 +20,8 @@ class ServerConfigTest {
     fun aLocalServerNeedsNoToken() {
         val config = ServerConfig.parseSetupJson("""{"url":"http://10.0.2.2:5090"}""")!!
         assertTrue(config.accessHeaders().isEmpty())
+        assertFalse(config.isHttps)
+        assertTrue(ServerConfig("https://weight.welles.app").isHttps)
     }
 
     @Test
