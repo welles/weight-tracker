@@ -61,11 +61,10 @@ public sealed class WeightService(IDbContextFactory<AppDbContext> db, Clock cloc
         if (kg is < Limits.MinKg or > Limits.MaxKg)
             throw new ValidationException($"Das Gewicht muss zwischen {Limits.MinKg} und {Limits.MaxKg} kg liegen.");
         clock.EnsureValidDay(date);
+        // Upsert in one statement: two first entries of the same day at once (web and phone) must not collide.
         await using var ctx = await db.CreateDbContextAsync(ct);
-        var entry = await ctx.Weights.FindAsync([date], ct);
-        if (entry is null) ctx.Weights.Add(new WeightEntry { Date = date, Kg = kg });
-        else entry.Kg = kg;
-        await ctx.SaveChangesAsync(ct);
+        await ctx.Database.ExecuteSqlAsync(
+            $"INSERT INTO Weights (Date, Kg) VALUES ({date}, {kg}) ON CONFLICT (Date) DO UPDATE SET Kg = excluded.Kg", ct);
         changes.Notify();
         return new WeightDto(date, kg);
     }

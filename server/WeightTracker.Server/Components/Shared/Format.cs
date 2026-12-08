@@ -7,9 +7,9 @@ public static class Format
 {
     public static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
 
-    /// <summary>"Mo, 8. Dez.", with the year if it is not the current one: "Mo, 8. Dez. 2025".</summary>
-    public static string Day(DateOnly d) =>
-        d.ToString(d.Year == DateTime.Today.Year ? "ddd, d. MMM" : "ddd, d. MMM yyyy", German);
+    /// <summary>"Mo, 8. Dez.", with the year if it is not the one of <paramref name="today"/>: "Mo, 8. Dez. 2025".</summary>
+    public static string Day(DateOnly d, DateOnly today) =>
+        d.ToString(d.Year == today.Year ? "ddd, d. MMM" : "ddd, d. MMM yyyy", German);
 
     /// <summary>"8.12.", with the year "8.12.25".</summary>
     public static string Short(DateOnly d, bool year = false) => d.ToString(year ? "d.M.yy" : "d.M.", German);

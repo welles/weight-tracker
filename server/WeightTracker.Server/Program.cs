@@ -15,6 +15,8 @@ if (args.Contains("--healthcheck")) return await Healthcheck.RunAsync();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton(TimeProvider.System);
+// Refused requests throw, so that UseApiErrors can answer them in the API's error shape.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
 builder.Services.AddSingleton<Clock>();
 builder.Services.AddDbContextFactory<AppDbContext>(o =>
     o.UseSqlite(builder.Configuration.GetConnectionString("Default") ?? "Data Source=/data/weight-tracker.db"));
@@ -56,6 +58,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.UseForwardedHeaders();
 app.MapGet("/healthz", () => Results.Ok("ok"));
 app.UseMiddleware<CloudflareAccessMiddleware>();
+app.UseApiErrors();
 // Unknown pages get the app's "not found" page; the API keeps its bare status codes.
 app.UseWhen(http => !http.Request.Path.StartsWithSegments("/api"),
     web => web.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));

@@ -17,8 +17,9 @@
                        MaxDate="@Clock.Today.ToDateTime(TimeOnly.MinValue)" Culture="Format.German" DateFormat="ddd, dd.MM.yyyy"
                        Variant="Variant.Outlined" Class="wt-entry-date" />
         @* No Min/Max: the field would silently clamp a typo like 9 or 805 and save it; the service refuses it instead. *@
+        @* Immediate: the value follows typing, so the first tap on "Speichern" is not lost to the field's blur. *@
         <MudNumericField @ref="_kgField" T="int?" @bind-Value="_entryKg" Label="Gewicht" Adornment="Adornment.End" AdornmentText="kg"
-                         Variant="Variant.Outlined" Class="wt-entry-kg" OnKeyUp="OnKeyUpAsync" />
+                         Variant="Variant.Outlined" Class="wt-entry-kg" OnKeyUp="OnKeyUpAsync" Immediate="true" />
     </div>
     <div class="d-flex gap-2 mt-3">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_entryKg is null || _busy)">Speichern</MudButton>
@@ -45,7 +46,7 @@
             <span class="wt-kpi-value">@(s.Latest is { } l ? $"{l.Kg} kg" : "–")</span>
             @if (s.Latest is { } latest)
             {
-                <span class="wt-kpi-sub">@Format.Day(latest.Date)</span>
+                <span class="wt-kpi-sub">@Format.Day(latest.Date, Clock.Today)</span>
             }
         </div>
         <div class="wt-kpi">
@@ -87,7 +88,7 @@
             @foreach (var p in s.Points.Reverse())
             {
                 <button type="button" class="wt-list-row" @onclick="() => EditAsync(p)">
-                    <span>@Format.Day(p.Date)</span>
+                    <span>@Format.Day(p.Date, Clock.Today)</span>
                     <span class="wt-list-value">@p.Kg kg</span>
                 </button>
             }
@@ -117,6 +118,8 @@
         await LoadStatsAsync();
     }
 
+    // The web app works with the server's today; an entry for tomorrow (the API allows it for a phone a time zone
+    // ahead) shows up here once that day has come.
     private async Task LoadStatsAsync() => _stats = await Weights.StatsAsync(_days, Clock.Today, (await Settings.GetAsync()).TargetWeightKg);
 
     private async Task LoadEntryAsync()
@@ -126,11 +129,14 @@
     }
 
     /// <summary>After midnight an entry that was not deliberately dated moves on to the new today.</summary>
-    private async Task FollowTodayAsync()
+    /// <returns>True if it moved; the card then shows the new day with its own weight.</returns>
+    private async Task<bool> FollowTodayAsync()
     {
-        if (_datePicked || _entryDate == Clock.Today) return;
+        if (_datePicked || _entryDate == Clock.Today) return false;
         _entryDate = Clock.Today;
         _existing = await Weights.GetAsync(_entryDate);
+        _entryKg = _existing?.Kg;
+        return true;
     }
 
     private async Task OnEntryDateChanged(DateTime? date)
@@ -169,9 +175,15 @@
         _busy = true;
         try
         {
-            await FollowTodayAsync();
+            // The page stayed open past midnight: show the new day first instead of saving to a day not on screen.
+            if (await FollowTodayAsync())
+            {
+                Snackbar.Add($"Ein neuer Tag hat begonnen: jetzt {Format.Day(_entryDate, Clock.Today)}. Bitte prüfen und erneut speichern.",
+                    Severity.Info);
+                return;
+            }
             _existing = await Weights.SetAsync(_entryDate, kg);
-            Snackbar.Add($"{kg} kg für {Format.Day(_entryDate)} gespeichert", Severity.Success);
+            Snackbar.Add($"{kg} kg für {Format.Day(_entryDate, Clock.Today)} gespeichert", Severity.Success);
         }
         catch (ValidationException e)
         {
@@ -187,13 +199,13 @@
     {
         if (_busy) return;
         var date = _entryDate;
-        var confirmed = await Dialogs.ShowMessageBoxAsync("Gewicht löschen?", $"Das Gewicht vom {Format.Day(date)} wird gelöscht.",
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Gewicht löschen?", $"Das Gewicht vom {Format.Day(date, Clock.Today)} wird gelöscht.",
             yesText: "Löschen", cancelText: "Abbrechen");
         if (confirmed != true) return;
         _busy = true;
         try
         {
-            if (await Weights.DeleteAsync(date)) Snackbar.Add($"Gewicht vom {Format.Day(date)} gelöscht", Severity.Success);
+            if (await Weights.DeleteAsync(date)) Snackbar.Add($"Gewicht vom {Format.Day(date, Clock.Today)} gelöscht", Severity.Success);
             else Snackbar.Add("Für diesen Tag ist kein Gewicht mehr eingetragen.", Severity.Info);
             _existing = null;
             _entryKg = null;
@@ -217,8 +229,13 @@
     /// without touching what is being typed.</summary>
     private void OnChanged() => InvokeAsync(async () =>
     {
-        await FollowTodayAsync();
-        _existing = await Weights.GetAsync(_entryDate);
+        if (!await FollowTodayAsync())
+        {
+            var before = _existing;
+            _existing = await Weights.GetAsync(_entryDate);
+            // The field still shows the stored value (nothing typed): follow the change.
+            if (_entryKg == before?.Kg) _entryKg = _existing?.Kg;
+        }
         await LoadStatsAsync();
         StateHasChanged();
     });
