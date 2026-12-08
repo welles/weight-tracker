@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -14,14 +15,14 @@ public sealed class ClaudeEstimatorTests
     private const string Answer =
         """{"questions":["Wie groß?"],"title":"Pizza","calories":800,"health_score":2,"health_reason":"Fett.","basis":"1 Pizza"}""";
 
-    private sealed class CannedHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    private sealed class CannedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
         public List<string> Bodies { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
-            return respond(request);
+            return await respond(request, ct);
         }
     }
 
@@ -37,13 +38,42 @@ public sealed class ClaudeEstimatorTests
 
     private static object Text(string text) => new { type = "text", text };
 
-    private static (ClaudeEstimator, CannedHandler) Create(Func<HttpRequestMessage, HttpResponseMessage> respond, int maxPerHour = 60)
+    private static (ClaudeEstimator, CannedHandler) Create(Func<HttpRequestMessage, HttpResponseMessage> respond, int maxPerHour = 60) =>
+        Create((request, _) => Task.FromResult(respond(request)), maxPerHour);
+
+    private static (ClaudeEstimator, CannedHandler) Create(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, int maxPerHour = 60, TimeSpan? budget = null)
     {
         var handler = new CannedHandler(respond);
         var estimator = new ClaudeEstimator(
             Options.Create(new AiOptions { ApiKey = "test-key", MaxPerHour = maxPerHour }), NullLogger<ClaudeEstimator>.Instance,
-            new FakeTimeProvider(DateTimeOffset.Parse("2026-06-15T10:00:00Z")), new HttpClient(handler));
+            new FakeTimeProvider(DateTimeOffset.Parse("2026-06-15T10:00:00Z")), new HttpClient(handler), budget);
         return (estimator, handler);
+    }
+
+    [Fact]
+    public async Task A_slow_answer_runs_out_of_time_once_without_a_retry()
+    {
+        var (estimator, handler) = Create(async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new UnreachableException();
+        }, budget: TimeSpan.FromMilliseconds(300));
+        var e = await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("Pizza")));
+        Assert.Contains("zu lange", e.Message);
+        Assert.Equal(503, e.StatusCode);
+        Assert.Single(handler.Bodies);
+    }
+
+    [Fact]
+    public async Task An_unreadable_answer_gives_a_message()
+    {
+        var (estimator, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"id\":", Encoding.UTF8, "application/json"),
+        });
+        var e = await Assert.ThrowsAsync<EstimateException>(() => estimator.EstimateAsync(new EstimateRequest("Pizza")));
+        Assert.Contains("unlesbar", e.Message);
     }
 
     [Fact]
