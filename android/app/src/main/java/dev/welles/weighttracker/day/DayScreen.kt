@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,6 +68,7 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
     // The open dish's id; 0 for a new one by hand, null for none.
     var openMeal by rememberSaveable { mutableStateOf<Int?>(null) }
     Messages(vm)
+    LaunchedEffect(vm) { vm.mealDone.collect { openMeal = null } }
     LifecycleResumeEffect(vm) {
         vm.refresh()
         onPauseOrDispose {}
@@ -160,6 +162,14 @@ private fun DayWeight(day: Day, vm: DayViewModel) {
     var editing by rememberSaveable(day.date) { mutableStateOf(false) }
     var input by rememberSaveable(day.date) { mutableStateOf("") }
     val busy by vm.busy.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, day.date) {
+        vm.weightDone.collect { date ->
+            if (date == day.date) {
+                editing = false
+                input = ""
+            }
+        }
+    }
     val kg = day.weightKg
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.MonitorWeight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -168,8 +178,8 @@ private fun DayWeight(day: Day, vm: DayViewModel) {
             Text("$kg kg", style = MaterialTheme.typography.bodyLarge)
             IconButton(onClick = { input = kg.toString(); editing = true }) { Icon(Icons.Outlined.Edit, "Gewicht ändern", Modifier.size(18.dp)) }
         } else {
-            val save = { parseWhole(input)?.let { vm.saveWeight(it) { editing = false; input = "" } } }
-            WholeNumberField(input, { input = it }, "Gewicht", "kg", Modifier.weight(1f), onDone = { save() })
+            val save = { parseWhole(input)?.let { vm.saveWeight(it) } }
+            WholeNumberField(input, { input = it }, "Gewicht", "kg", Modifier.weight(1f), onDone = { if (!busy) save() })
             TextButton(onClick = { save() }, enabled = !busy && parseWhole(input) != null) { Text("Eintragen") }
             if (editing) TextButton(onClick = { editing = false }) { Text("Abbrechen") }
         }
@@ -217,7 +227,7 @@ private fun MealDialog(meal: Meal?, vm: DayViewModel, onClose: () -> Unit) {
         },
         confirmButton = {
             TextButton(
-                onClick = { kcal?.let { vm.saveMeal(meal, title, it, onClose) } },
+                onClick = { kcal?.let { vm.saveMeal(meal, title, it) } },
                 enabled = !busy && title.isNotBlank() && kcal != null,
             ) { Text("Speichern") }
         },
@@ -231,6 +241,6 @@ private fun MealDialog(meal: Meal?, vm: DayViewModel, onClose: () -> Unit) {
         },
     )
     if (confirmDelete && meal != null) {
-        ConfirmDialog("Gericht löschen?", "„${meal.title}“ wird gelöscht.", "Löschen", onConfirm = { vm.deleteMeal(meal, onClose) }, onDismiss = { confirmDelete = false })
+        ConfirmDialog("Gericht löschen?", "„${meal.title}“ wird gelöscht.", "Löschen", onConfirm = { vm.deleteMeal(meal) }, onDismiss = { confirmDelete = false })
     }
 }

@@ -27,10 +27,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +55,11 @@ import java.security.GeneralSecurityException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -79,12 +84,18 @@ class SetupViewModel(private val container: AppContainer) : BaseViewModel() {
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
+    // An event, not a callback: after a rotation during the test, the screen that is there then must react.
+    private val _connected = Channel<Unit>(Channel.CONFLATED)
+
+    /** The connection was tested and saved. */
+    val connected: Flow<Unit> = _connected.receiveAsFlow()
+
     fun fail(message: String) {
         _error.value = message
     }
 
     /** Tests the connection with the token and saves it only when the server answers. */
-    fun connect(config: ServerConfig, onDone: () -> Unit) {
+    fun connect(config: ServerConfig) {
         if (_busy.value) return
         viewModelScope.launch {
             _busy.value = true
@@ -92,7 +103,7 @@ class SetupViewModel(private val container: AppContainer) : BaseViewModel() {
             try {
                 val meta = container.api.withConfig(config).meta()
                 container.connect(config, meta)
-                onDone()
+                _connected.trySend(Unit)
             } catch (e: ApiException) {
                 _error.value = e.message
             } catch (_: GeneralSecurityException) {
@@ -117,12 +128,15 @@ class SetupViewModel(private val container: AppContainer) : BaseViewModel() {
  */
 @Composable
 fun SetupScreen(container: AppContainer, onDone: () -> Unit, onCancel: (() -> Unit)? = null) {
-    val vm = viewModel { SetupViewModel(container) }
+    // The first setup and a new one apart: the first one's "connected" must not end a later new setup.
+    val vm = viewModel(key = if (onCancel == null) "setup" else "resetup") { SetupViewModel(container) }
     val busy by vm.busy.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pasting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val done by rememberUpdatedState(onDone)
+    LaunchedEffect(vm) { vm.connected.collect { done() } }
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -148,7 +162,7 @@ fun SetupScreen(container: AppContainer, onDone: () -> Unit, onCancel: (() -> Un
                         vm.fail("QR-Scanner nicht verfügbar: ${e.message ?: e::class.simpleName}")
                         null
                     } ?: return@launch
-                    ServerConfig.parseSetupJson(text)?.let { vm.connect(it, onDone) } ?: vm.fail("Der QR-Code enthält keine Weight-Tracker-Konfiguration.")
+                    ServerConfig.parseSetupJson(text)?.let { vm.connect(it) } ?: vm.fail("Der QR-Code enthält keine Weight-Tracker-Konfiguration.")
                 }
             },
             enabled = !busy,
@@ -185,7 +199,7 @@ fun SetupScreen(container: AppContainer, onDone: () -> Unit, onCancel: (() -> Un
                     val config = ServerConfig.parseSetupJson(json)
                     if (config != null) {
                         pasting = false
-                        vm.connect(config, onDone)
+                        vm.connect(config)
                     } else invalid = true
                 }, enabled = json.isNotBlank()) { Text("Verbinden") }
             },

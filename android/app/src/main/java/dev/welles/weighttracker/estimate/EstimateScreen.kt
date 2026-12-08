@@ -37,7 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +60,8 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     Messages(vm)
+    val saved by rememberUpdatedState(onSaved)
+    LaunchedEffect(ui.saved) { ui.saved?.let { saved(it) } }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val file = vm.cameraFile ?: return@rememberLauncherForActivityResult
@@ -185,7 +189,7 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                             Text("Neu schätzen", Modifier.padding(start = 8.dp))
                         }
                     }
-                    Button(onClick = { vm.accept(onSaved) }, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
+                    Button(onClick = vm::accept, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
                 }
             }
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

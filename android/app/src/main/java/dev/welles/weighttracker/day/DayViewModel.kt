@@ -12,9 +12,12 @@ import dev.welles.weighttracker.ui.Load
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -33,6 +36,16 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     val meta = container.meta
+
+    // Events, not callbacks: after a rotation during a write, the screen that is there then must react.
+    private val _weightDone = Channel<LocalDate>(Channel.BUFFERED)
+    private val _mealDone = Channel<Unit>(Channel.BUFFERED)
+
+    /** The weight of this day was saved: the entry closes. */
+    val weightDone: Flow<LocalDate> = _weightDone.receiveAsFlow()
+
+    /** A dish was saved or deleted: its dialog closes. */
+    val mealDone: Flow<Unit> = _mealDone.receiveAsFlow()
 
     /** The shown day was not chosen: it moves on to the new today after midnight. */
     private var followsToday = true
@@ -82,13 +95,13 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
         }
     }
 
-    fun saveWeight(kg: Int, onDone: () -> Unit) {
+    fun saveWeight(kg: Int) {
         val date = _date.value
-        write({ _busy.value = it }, { api.setWeight(date, kg) }, onDone)
+        write({ _busy.value = it }, { api.setWeight(date, kg) }, { _weightDone.trySend(date) })
     }
 
     /** A new dish by hand ([meal] null) or a changed one; the AI's rating stays with the dish. */
-    fun saveMeal(meal: Meal?, title: String, calories: Int, onDone: () -> Unit) {
+    fun saveMeal(meal: Meal?, title: String, calories: Int) {
         val date = _date.value
         write({ _busy.value = it }, {
             if (meal == null) {
@@ -97,13 +110,13 @@ class DayViewModel(private val container: AppContainer) : BaseViewModel() {
             } else {
                 api.updateMeal(meal.id, MealInput(meal.date, title.trim(), calories, meal.healthScore, meal.healthReason))
             }
-        }, onDone)
+        }, { _mealDone.trySend(Unit) })
     }
 
-    fun deleteMeal(meal: Meal, onDone: () -> Unit) {
+    fun deleteMeal(meal: Meal) {
         write({ _busy.value = it }, {
             if (api.deleteMeal(meal.id)) message("„${meal.title}“ gelöscht") else message("Das Gericht gibt es nicht mehr.")
-        }, onDone)
+        }, { _mealDone.trySend(Unit) })
     }
 
     fun title(date: LocalDate): String = Format.relativeDay(date, LocalDate.now())
