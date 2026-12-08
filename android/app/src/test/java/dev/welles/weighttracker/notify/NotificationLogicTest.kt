@@ -61,29 +61,10 @@ class NotificationLogicTest {
     }
 
     @Test
-    fun wakeUpsApproachTheTargetSoThatEvenTheLatestDeliveryIsInTime() {
-        val target = at("2026-12-09T07:30")
-        var now = at("2026-12-08T07:30")
-        var steps = 0
-        while (!isDue(now, target)) {
-            val wake = nextWakeUp(now, target)
-            assertTrue(wake.isAfter(now))
-            assertFalse(wake.isAfter(target))
-            // Latest delivery of an inexact alarm: 75 % of the time to it later.
-            val latest = wake.plusMillis((Duration.between(now, wake).toMillis() * 0.75).toLong())
-            assertFalse("step $steps", latest.isAfter(target.plusSeconds(90)))
-            now = latest
-            steps++
-        }
-        assertTrue("$steps steps", steps in 1..12)
-    }
-
-    @Test
-    fun theLastStepIsTheTargetItself() {
+    fun anAlarmIsDueFromAMinuteBeforeItsTarget() {
         val target = at("2026-12-08T07:30")
-        assertEquals(target, nextWakeUp(at("2026-12-08T07:28:30"), target))
-        assertEquals(target, nextWakeUp(at("2026-12-08T07:31"), target))
         assertTrue(isDue(at("2026-12-08T07:29:30"), target))
+        assertTrue(isDue(at("2026-12-08T07:31"), target))
         assertFalse(isDue(at("2026-12-08T07:28"), target))
     }
 

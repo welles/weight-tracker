@@ -30,27 +30,8 @@ fun nextOccurrence(after: Instant, time: LocalTime, zone: ZoneId): ZonedDateTime
 /** The next local midnight after [after] (the start of the next day, also where midnight falls into a DST gap). */
 fun nextMidnight(after: Instant, zone: ZoneId): ZonedDateTime = LocalDate.ofInstant(after, zone).plusDays(1).atStartOfDay(zone)
 
-/** From here on, the alarm is set at the target itself. */
-private val FINAL_STEP = Duration.ofMinutes(2)
-
 /** A wake-up this close before the target counts as the target. */
 private val DUE_MARGIN = Duration.ofMinutes(1)
-
-/**
- * When to set the next alarm on the way to [target].
- *
- * Exact alarms need SCHEDULE_EXACT_ALARM (the user has to grant it) or USE_EXACT_ALARM (meant for alarm clocks and
- * calendars). WorkManager and plain `setWindow` alarms are deferred by Doze, which in the morning after a night on
- * the nightstand can mean an hour. `setAndAllowWhileIdle` fires in Doze, but inexactly: Android delivers it up to 75 %
- * of the time left later (AlarmManagerService's heuristic window). So the alarm is set where even the latest delivery
- * is not after the target, at `now + left / 1.75`, and from there again, until less than two minutes are left; then at
- * the target itself, which is at most 90 s late. A day takes about eight silent wake-ups, each a few milliseconds.
- */
-fun nextWakeUp(now: Instant, target: Instant): Instant {
-    val left = Duration.between(now, target)
-    if (left <= FINAL_STEP) return target
-    return now.plusMillis((left.toMillis() / 1.75).toLong())
-}
 
 /** Whether an alarm firing [now] is (about) at [target] rather than a step on the way. */
 fun isDue(now: Instant, target: Instant): Boolean = !now.isBefore(target.minus(DUE_MARGIN))
