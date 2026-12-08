@@ -31,7 +31,7 @@ class ApiException(message: String, val status: Int? = null, cause: Throwable? =
     val offline: Boolean get() = status == null
 }
 
-/** What a successful write changed; screens reload on it (and later the notifications, see [WeightTrackerApi.changes]). */
+/** What a successful write changed; screens and the notifications reload on it ([WeightTrackerApi.changes]). */
 enum class Change { Meals, Weights, Settings }
 
 @Serializable
@@ -52,7 +52,7 @@ class WeightTrackerApi(
     private val _changes = MutableSharedFlow<Change>(extraBufferCapacity = 16)
 
     /**
-     * Every successful write of this app. HOOK(notifications): the persistent "today's calories vs goal" notification
+     * Every successful write of this app; the persistent "today's calories vs goal" notification
      * refreshes itself from here.
      */
     val changes: SharedFlow<Change> = _changes.asSharedFlow()

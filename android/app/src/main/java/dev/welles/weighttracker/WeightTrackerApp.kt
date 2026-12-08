@@ -6,6 +6,7 @@ import dev.welles.weighttracker.data.CredentialStore
 import dev.welles.weighttracker.data.Meta
 import dev.welles.weighttracker.data.ServerConfig
 import dev.welles.weighttracker.data.WeightTrackerApi
+import dev.welles.weighttracker.notify.Notifications
 import dev.welles.weighttracker.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Everything the screens share, created once (no DI framework needed for one app). */
@@ -41,11 +43,24 @@ class AppContainer(app: Application) {
     /** The server's version and whether the AI estimate is there; null until read. */
     val meta: StateFlow<Meta?> = _meta.asStateFlow()
 
+    /** The morning reminder and the "calories today" notification; the latter follows every write of the app. */
+    val notifications = Notifications(app, this)
+
+    /** A notification asked to show today's day; the main screen does and resets it. */
+    val openToday = MutableStateFlow(false)
+
     init {
         scope.launch {
             _config.value = credentials.load()
             _loaded.value = true
         }
+        scope.launch { api.changes.collect { notifications.onChange(it) } }
+    }
+
+    /** The connection once it has been read (for receivers and workers, which may start before). */
+    suspend fun awaitConfig(): ServerConfig? {
+        loaded.first { it }
+        return config.value
     }
 
     /** Reads `/meta` (AI available, server version) and offers a newer app; quietly keeps the last value offline. */
@@ -64,16 +79,15 @@ class AppContainer(app: Application) {
         _config.value = config
         _meta.value = meta
         updater.offer(meta.app)
+        scope.launch { notifications.refreshCalories() }
     }
 
     suspend fun disconnect() {
         credentials.clear()
         _config.value = null
         _meta.value = null
+        notifications.onDisconnect()
     }
-
-    // HOOK(notifications): the reminder settings (morning weight reminder time, persistent calories notification) and
-    // their scheduler are created here, next to the api whose `changes` refresh the persistent notification.
 }
 
 class WeightTrackerApp : Application() {

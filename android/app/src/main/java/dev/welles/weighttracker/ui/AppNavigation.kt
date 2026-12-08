@@ -100,6 +100,16 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
 
     LaunchedEffect(Unit) { container.refreshMeta() }
 
+    // A tapped notification opens today's day.
+    val openToday by container.openToday.collectAsStateWithLifecycle()
+    LaunchedEffect(openToday) {
+        if (openToday) {
+            container.openToday.value = false
+            dayVm.show(LocalDate.now())
+            nav.selectTab(Routes.DAY)
+        }
+    }
+
     CompositionLocalProvider(LocalSnackbar provides snackbar) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },

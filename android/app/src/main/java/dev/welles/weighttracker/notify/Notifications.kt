@@ -1,0 +1,323 @@
+package dev.welles.weighttracker.notify
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import dev.welles.weighttracker.AppContainer
+import dev.welles.weighttracker.MainActivity
+import dev.welles.weighttracker.R
+import dev.welles.weighttracker.data.ApiException
+import dev.welles.weighttracker.data.Change
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The morning weight reminder (with entry right in the notification) and the persistent "calories today"
+ * notification: their settings, alarms and the notifications themselves. Purely online like the app: what the server
+ * does not confirm is not shown as done.
+ */
+class Notifications(private val context: Context, private val container: AppContainer) {
+    private val settings = NotificationSettings(context)
+    private val manager = context.getSystemService(NotificationManager::class.java)
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val caloriesLock = Mutex()
+
+    val prefs: Flow<NotificationPrefs> = settings.prefs
+
+    init {
+        manager.createNotificationChannels(
+            listOf(
+                NotificationChannel(CHANNEL_REMINDER, "Morgendliche Erinnerung", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Erinnert morgens ans Wiegen, solange für heute noch kein Gewicht eingetragen ist."
+                },
+                NotificationChannel(CHANNEL_CALORIES, "Kalorien heute", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Zeigt dauerhaft die Kalorien des Tages und wie viel noch zum Ziel bleibt."
+                    setShowBadge(false)
+                },
+            ),
+        )
+    }
+
+    fun permitted(): Boolean =
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    suspend fun setReminder(enabled: Boolean) {
+        settings.setReminder(enabled)
+        applyReminder(settings.current())
+    }
+
+    suspend fun setReminderTime(time: LocalTime) {
+        settings.setReminderTime(time)
+        applyReminder(settings.current())
+    }
+
+    suspend fun setCalories(enabled: Boolean) {
+        settings.setCalories(enabled)
+        applyCalories(settings.current())
+    }
+
+    /** Sets up alarms, work and the persistent notification again: after a reboot, a time change or an update. */
+    suspend fun restore() {
+        val prefs = settings.current()
+        applyReminder(prefs)
+        applyCalories(prefs)
+    }
+
+    private fun applyReminder(prefs: NotificationPrefs) {
+        if (prefs.reminder) {
+            schedule(Alarm.Reminder, nextOccurrence(Instant.now(), prefs.reminderTime, ZoneId.systemDefault()).toInstant())
+        } else {
+            cancel(Alarm.Reminder)
+            manager.cancel(ID_REMINDER)
+        }
+    }
+
+    private suspend fun applyCalories(prefs: NotificationPrefs) {
+        val work = WorkManager.getInstance(context)
+        if (prefs.calories) {
+            schedule(Alarm.Midnight, nextMidnight(Instant.now(), ZoneId.systemDefault()).toInstant())
+            // Entries made in the web app show up within the half hour (and at once when the app is opened).
+            val request = PeriodicWorkRequestBuilder<CaloriesWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            work.enqueueUniquePeriodicWork(CaloriesWorker.NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            refreshCalories()
+        } else {
+            cancel(Alarm.Midnight)
+            work.cancelUniqueWork(CaloriesWorker.NAME)
+            caloriesLock.withLock { manager.cancel(ID_CALORIES) }
+        }
+    }
+
+    /** What the app wrote: dishes and the goal change the calories, a weight of today makes the reminder moot. */
+    suspend fun onChange(change: Change) {
+        when (change) {
+            Change.Meals, Change.Settings -> refreshCalories()
+            Change.Weights -> if (reminderShown()) {
+                val date = LocalDate.now()
+                val entered = try {
+                    container.api.weights(date, date).isNotEmpty()
+                } catch (_: ApiException) {
+                    false
+                }
+                // Not the confirmation that took its place meanwhile.
+                if (entered && reminderShown()) manager.cancel(ID_REMINDER)
+            }
+        }
+    }
+
+    /** The reminder itself (with its action) rather than its confirmation is shown. */
+    private fun reminderShown() = manager.activeNotifications.any { it.id == ID_REMINDER && !it.notification.actions.isNullOrEmpty() }
+
+    /** The connection is gone: nothing of the old server stays. */
+    suspend fun onDisconnect() {
+        caloriesLock.withLock {
+            manager.cancel(ID_CALORIES)
+            settings.saveCalories(null)
+        }
+        manager.cancel(ID_REMINDER)
+    }
+
+    /**
+     * Reads today's calories and shows them, if enabled. Without the server the last value stays; at a new day that
+     * is "0 of the goal" (the day starts empty, and anything else would show yesterday as today).
+     */
+    suspend fun refreshCalories() = caloriesLock.withLock {
+        if (!settings.current().calories) return@withLock
+        val today = LocalDate.now()
+        val snapshot = try {
+            if (container.awaitConfig() == null) return@withLock
+            val day = container.api.day(today)
+            CaloriesSnapshot(today, day.totalCalories, day.goal).also { settings.saveCalories(it) }
+        } catch (_: ApiException) {
+            val last = settings.lastCalories() ?: return@withLock
+            if (last.date == today) last else last.copy(date = today, total = 0)
+        }
+        // Switched off while the server was asked.
+        if (!settings.current().calories) return@withLock
+        showCalories(snapshot)
+    }
+
+    private fun showCalories(snapshot: CaloriesSnapshot) {
+        if (!permitted()) return
+        val notification = Notification.Builder(context, CHANNEL_CALORIES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Kalorien heute")
+            .setContentText(caloriesText(snapshot.total, snapshot.goal))
+            .setContentIntent(openToday())
+            .setOngoing(true)
+            // Since Android 14 users may swipe away even ongoing notifications: while enabled, it comes back.
+            .setDeleteIntent(broadcast(ACTION_CALORIES_DISMISSED, REQUEST_CALORIES_DISMISSED))
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .build()
+        manager.notify(ID_CALORIES, notification)
+    }
+
+    /** An alarm of [schedule] went off: a step on the way to [target], or the target. */
+    suspend fun onAlarm(alarm: Alarm, target: Instant) {
+        val now = Instant.now()
+        if (!isDue(now, target)) return schedule(alarm, target)
+        val prefs = settings.current()
+        val after = maxOf(now, target)
+        when (alarm) {
+            Alarm.Reminder -> if (prefs.reminder) {
+                schedule(alarm, nextOccurrence(after, prefs.reminderTime, ZoneId.systemDefault()).toInstant())
+                remindIfMissing(LocalDate.ofInstant(target, ZoneId.systemDefault()))
+            }
+            Alarm.Midnight -> if (prefs.calories) {
+                schedule(alarm, nextMidnight(after, ZoneId.systemDefault()).toInstant())
+                refreshCalories()
+            }
+        }
+    }
+
+    /** Reminds unless the server knows a weight of [date]; if it cannot be asked, reminds anyway. */
+    private suspend fun remindIfMissing(date: LocalDate) {
+        if (container.awaitConfig() == null) return
+        val entered = withTimeoutOrNull(SERVER_TIMEOUT) {
+            try {
+                container.api.weights(date, date).isNotEmpty()
+            } catch (_: ApiException) {
+                false
+            }
+        } ?: false
+        if (!entered) showReminder(date, error = null)
+    }
+
+    /** The answer typed into the reminder for [date]. */
+    suspend fun enterWeight(date: LocalDate, text: CharSequence?) {
+        val kg = when (val input = parseWeightInput(text)) {
+            is WeightInput.Invalid -> return showReminder(date, input.message)
+            is WeightInput.Valid -> input.kg
+        }
+        val error = try {
+            val saved = withTimeoutOrNull(SERVER_TIMEOUT) {
+                if (container.awaitConfig() == null) throw ApiException("Kein Server eingerichtet.")
+                container.api.setWeight(date, kg)
+            }
+            if (saved != null) return showConfirmation(saved.kg)
+            "Der Server antwortet nicht. Bitte erneut versuchen."
+        } catch (e: ApiException) {
+            // The server's own message, e.g. for a weight it does not accept.
+            e.message ?: "Fehler"
+        }
+        showReminder(date, error)
+    }
+
+    private fun showReminder(date: LocalDate, error: String?) {
+        if (!permitted()) return
+        val input = RemoteInput.Builder(KEY_WEIGHT).setLabel("Gewicht in kg").build()
+        val reply = PendingIntent.getBroadcast(
+            context, REQUEST_ENTER_WEIGHT,
+            Intent(context, NotificationReceiver::class.java).setAction(ACTION_ENTER_WEIGHT).putExtra(EXTRA_DATE, date.toString()),
+            // Mutable: Android puts the typed text into it.
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        val action = Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), "Gewicht eintragen", reply)
+            .addRemoteInput(input)
+            .setAllowGeneratedReplies(false)
+            .build()
+        val text = error ?: "Dein Gewicht von heute fehlt noch."
+        val notification = Notification.Builder(context, CHANNEL_REMINDER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Schon gewogen?")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openToday())
+            .setAutoCancel(true)
+            .addAction(action)
+            // An error replaces the reminder quietly.
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(ID_REMINDER, notification)
+    }
+
+    /** Takes the reminder's place quietly (which also ends the reply's spinner) and goes away by itself. */
+    private fun showConfirmation(kg: Int) {
+        if (!permitted()) return
+        val notification = Notification.Builder(context, CHANNEL_REMINDER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("$kg kg eingetragen")
+            .setContentIntent(openToday())
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setTimeoutAfter(CONFIRMATION_SHOWN_MS)
+            .build()
+        manager.notify(ID_REMINDER, notification)
+    }
+
+    private fun openToday(): PendingIntent = PendingIntent.getActivity(
+        context, REQUEST_OPEN_TODAY,
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_TODAY, true),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun broadcast(action: String, request: Int, target: Instant? = null): PendingIntent {
+        val intent = Intent(context, NotificationReceiver::class.java).setAction(action)
+        if (target != null) intent.putExtra(EXTRA_TARGET, target.toEpochMilli())
+        return PendingIntent.getBroadcast(context, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** Sets [alarm] on its way to [target] (see [nextWakeUp]); replaces the alarm's previous one. */
+    private fun schedule(alarm: Alarm, target: Instant) {
+        val wake = nextWakeUp(Instant.now(), target)
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wake.toEpochMilli(), broadcast(alarm.action, alarm.request, target))
+    }
+
+    private fun cancel(alarm: Alarm) {
+        alarms.cancel(broadcast(alarm.action, alarm.request))
+    }
+
+    enum class Alarm(val action: String, val request: Int) {
+        Reminder(ACTION_REMINDER_ALARM, 1),
+        Midnight(ACTION_MIDNIGHT_ALARM, 2),
+    }
+
+    companion object {
+        const val CHANNEL_REMINDER = "reminder"
+        const val CHANNEL_CALORIES = "calories"
+
+        const val ACTION_REMINDER_ALARM = "dev.welles.weighttracker.REMINDER_ALARM"
+        const val ACTION_MIDNIGHT_ALARM = "dev.welles.weighttracker.MIDNIGHT_ALARM"
+        const val ACTION_ENTER_WEIGHT = "dev.welles.weighttracker.ENTER_WEIGHT"
+        const val ACTION_CALORIES_DISMISSED = "dev.welles.weighttracker.CALORIES_DISMISSED"
+        const val EXTRA_TARGET = "target"
+        const val EXTRA_DATE = "date"
+        const val KEY_WEIGHT = "weight"
+
+        private const val ID_REMINDER = 1
+        private const val ID_CALORIES = 2
+
+        private const val REQUEST_OPEN_TODAY = 10
+        private const val REQUEST_ENTER_WEIGHT = 11
+        private const val REQUEST_CALORIES_DISMISSED = 12
+
+        private const val CONFIRMATION_SHOWN_MS = 10_000L
+
+        /** A receiver has about 10 s; what the server has not answered by then counts as unreachable. */
+        private val SERVER_TIMEOUT = 8.seconds
+    }
+}

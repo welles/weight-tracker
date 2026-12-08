@@ -25,10 +25,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as WeightTrackerApp).container
-        if (savedInstanceState == null) sweepPhotos(this)
+        if (savedInstanceState == null) {
+            sweepPhotos(this)
+            openToday(intent)
+            // Alarms set again in case Android lost them (e.g. after a force stop).
+            container.scope.launch { container.notifications.restore() }
+        }
         restartOnNewConnection(container, savedInstanceState)
-        // HOOK(notifications): the reminder's "enter weight" action opens the app here with an intent extra; read it
-        // and open the weight entry of today.
         setContent {
             WeightTrackerTheme {
                 // The background and content color for everything, also the setup and the loading box outside the
@@ -78,8 +81,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val CONNECTION = "connection"
-        const val NO_CONNECTION = ""
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openToday(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Back in front: entries of the web app may have changed today's calories.
+        val container = (application as WeightTrackerApp).container
+        container.scope.launch { container.notifications.refreshCalories() }
+    }
+
+    /** A notification was tapped: show today. */
+    private fun openToday(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_OPEN_TODAY, false)) (application as WeightTrackerApp).container.openToday.value = true
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TODAY = "open_today"
+        private const val CONNECTION = "connection"
+        private const val NO_CONNECTION = ""
     }
 }

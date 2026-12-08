@@ -6,8 +6,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets Android update this app without asking, once it installed itself (USER_ACTION_NOT_REQUIRED). -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- HOOK(notifications): POST_NOTIFICATIONS, the reminder's alarm permission and the receivers come with the
-         notifications work package. -->
+    <!-- The morning reminder and the "calories today" notification (asked for when one of them is switched on). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Sets the reminder's alarms again after a reboot. No exact alarm permission: see notify/NotificationLogic.kt. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".WeightTrackerApp"
@@ -43,6 +45,22 @@
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".notify.NotificationReceiver"
+            android:exported="false" />
+
+        <!-- Only system broadcasts, each checked in onReceive. -->
+        <receiver
+            android:name=".notify.SystemEventReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Play services downloads the QR scanner at install time, not on the first tap. -->
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
