@@ -18,6 +18,9 @@ data class ServerConfig(
     /** The address as a URL, or null when it is not a valid http(s) address. */
     val baseUrl: HttpUrl? get() = url.trim().trimEnd('/').toHttpUrlOrNull()
 
+    /** Encrypted: release builds connect only so (the token and the data would go over the network in plain text). */
+    val isHttps: Boolean get() = baseUrl?.isHttps == true
+
     /** "weight.welles.app" */
     val host: String get() = baseUrl?.host ?: url
 

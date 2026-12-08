@@ -48,6 +48,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.welles.weighttracker.AppContainer
+import dev.welles.weighttracker.BuildConfig
 import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.ServerConfig
 import dev.welles.weighttracker.ui.BaseViewModel
@@ -97,6 +98,11 @@ class SetupViewModel(private val container: AppContainer) : BaseViewModel() {
     /** Tests the connection with the token and saves it only when the server answers. */
     fun connect(config: ServerConfig) {
         if (_busy.value) return
+        // Debug builds may use a local server over plain HTTP (debug manifest).
+        if (!config.isHttps && !BuildConfig.DEBUG) {
+            _error.value = "Die Adresse muss mit https:// beginnen."
+            return
+        }
         viewModelScope.launch {
             _busy.value = true
             _error.value = null
