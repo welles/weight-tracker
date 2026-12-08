@@ -44,8 +44,11 @@ import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.data.ApiException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -59,10 +62,20 @@ sealed interface Load<out T> {
 /** A ViewModel with one-off messages for the snackbar and writes that turn API errors into such messages. */
 abstract class BaseViewModel : ViewModel() {
     private val _messages = Channel<String>(Channel.BUFFERED)
-    val messages: Flow<String> = _messages.receiveAsFlow()
+    private val _backgroundMessages = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val messages: Flow<String> = merge(_messages.receiveAsFlow(), _backgroundMessages)
 
+    /** A message kept until the screen shows it (e.g. the result of a write, also across a rotation). */
     protected fun message(text: String) {
         _messages.trySend(text)
+    }
+
+    /**
+     * A message only for a screen on display: one of a background reload (e.g. offline) is dropped when no one shows
+     * it, rather than popping up stale when the tab is opened later.
+     */
+    protected fun backgroundMessage(text: String) {
+        _backgroundMessages.tryEmit(text)
     }
 
     /** Runs a write; a failure becomes a message. [onDone] only on success. */

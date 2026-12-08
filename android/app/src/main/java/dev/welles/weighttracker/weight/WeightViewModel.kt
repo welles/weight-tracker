@@ -79,7 +79,7 @@ class WeightViewModel(private val api: WeightTrackerApi) : BaseViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (silent && _ui.value.data is Load.Loaded) message(e.message ?: "Fehler")
+                if (silent && _ui.value.data is Load.Loaded) backgroundMessage(e.message ?: "Fehler")
                 else _ui.update { it.copy(data = Load.Failed(e.message ?: "Fehler")) }
             }
         }
