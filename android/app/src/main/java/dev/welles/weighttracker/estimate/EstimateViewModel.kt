@@ -42,12 +42,14 @@ data class EstimateUi(
     val title: String = "",
     val calories: String = "",
     val saving: Boolean = false,
+    /** The saved dish's title: the screen closes (as state, so that it also happens after a rotation meanwhile). */
+    val saved: String? = null,
     val error: String? = null,
 ) {
     val canEstimate get() = !running && !loadingPhotos && (description.isNotBlank() || photos.isNotEmpty())
     val canRefine get() = !running && estimate != null &&
         if (estimate.questions.isNotEmpty()) answers.any { it.isNotBlank() } else correction.isNotBlank()
-    val canAccept get() = !running && !saving && estimate != null && title.isNotBlank() && parseWhole(calories) != null
+    val canAccept get() = !running && !saving && saved == null && estimate != null && title.isNotBlank() && parseWhole(calories) != null
 }
 
 /**
@@ -153,8 +155,8 @@ class EstimateViewModel(private val api: WeightTrackerApi, private val date: Loc
         job?.cancel()
     }
 
-    /** Saves the dish with the (possibly corrected) title and calories and the AI's rating; [onSaved] gets its title. */
-    fun accept(onSaved: (String) -> Unit) {
+    /** Saves the dish with the (possibly corrected) title and calories and the AI's rating; then [EstimateUi.saved]. */
+    fun accept() {
         val s = _ui.value
         val estimate = s.estimate ?: return
         val calories = parseWhole(s.calories) ?: return
@@ -163,7 +165,7 @@ class EstimateViewModel(private val api: WeightTrackerApi, private val date: Loc
         write(
             { busy -> _ui.update { it.copy(saving = busy) } },
             { api.addMeal(MealInput(date, title, calories, estimate.healthScore, estimate.healthReason)) },
-            { onSaved(title) },
+            { _ui.update { it.copy(saved = title) } },
         )
     }
 
