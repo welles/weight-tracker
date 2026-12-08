@@ -1,3 +1,4 @@
+using WeightTracker.Server.Api;
 using System.Net;
 using System.Net.Http.Json;
 using WeightTracker.Server.Services;
@@ -179,5 +180,35 @@ public sealed class WeightTests : IAsyncLifetime
     {
         _server.Time.Advance(TimeSpan.FromDays(1));
         await SetAsync(Today.AddDays(2), 80); // tomorrow of the new today
+    }
+
+    [Theory]
+    [InlineData("/api/v1/weights/stats?days=30&to=08.06.2026")]
+    [InlineData("/api/v1/weights?from=06/01/2026&to=2026-06-15")]
+    public async Task Query_days_must_be_written_yyyy_MM_dd(string url)
+    {
+        var response = await _http.GetAsync(url);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Ungültige Anfrage.", (await response.Content.ReadFromJsonAsync<ErrorDto>())!.Error);
+    }
+
+    [Theory]
+    [InlineData("{\"kg\":\"80\"}")]
+    [InlineData("not json")]
+    [InlineData("")]
+    public async Task Unreadable_bodies_get_the_error_shape(string body)
+    {
+        var response = await _http.PutAsync($"/api/v1/weights/{D(Today)}", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.NotNull((await response.Content.ReadFromJsonAsync<ErrorDto>())!.Error);
+    }
+
+    [Fact]
+    public async Task Simultaneous_first_entries_of_a_day_do_not_collide()
+    {
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+            _http.PutAsJsonAsync($"/api/v1/weights/{D(Today)}", new { kg = 80 + i })));
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Single(await (await _http.GetAsync($"/api/v1/weights?from={D(Today)}&to={D(Today)}")).ReadAsync<List<WeightDto>>());
     }
 }

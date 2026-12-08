@@ -9,6 +9,18 @@ public sealed record ErrorDto(string Error);
 
 public sealed record WeightBody(int Kg);
 
+/// <summary>A day in a query string, strictly <c>yyyy-MM-dd</c>: "08.12.2026" must not be read as August 12th.</summary>
+public readonly record struct ApiDate(DateOnly Value)
+{
+    public static bool TryParse(string? s, out ApiDate date)
+    {
+        var ok = DateOnly.TryParseExact(s, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var d);
+        date = new ApiDate(d);
+        return ok;
+    }
+}
+
 /// <summary>
 /// The JSON API of the Android app under <c>/api/v1</c>, behind Cloudflare Access like the web app. Dates are
 /// <c>yyyy-MM-dd</c> in the user's local calendar; the client decides what "today" is.
@@ -45,15 +57,35 @@ public static class ApiEndpoints
         api.MapGet("/settings", (SettingsService settings, CancellationToken ct) => settings.GetAsync(ct));
         api.MapPut("/settings", (SettingsDto body, SettingsService settings, CancellationToken ct) => settings.UpdateAsync(body, ct));
 
-        api.MapGet("/weights", (DateOnly from, DateOnly to, WeightService weights, CancellationToken ct) => weights.ListAsync(from, to, ct));
+        api.MapGet("/weights", (ApiDate from, ApiDate to, WeightService weights, CancellationToken ct) => weights.ListAsync(from.Value, to.Value, ct));
         api.MapPut("/weights/{date:regex(" + DatePattern + ")}", (DateOnly date, WeightBody body, WeightService weights, CancellationToken ct) =>
             weights.SetAsync(date, body.Kg, ct));
         api.MapDelete("/weights/{date:regex(" + DatePattern + ")}", async (DateOnly date, WeightService weights, CancellationToken ct) =>
             await weights.DeleteAsync(date, ct) ? Results.NoContent() : Results.NotFound());
         // days: 30, 90, 365 … or 0 for everything; to: the client's today.
-        api.MapGet("/weights/stats", async (int days, DateOnly? to, WeightService weights, SettingsService settings, CancellationToken ct) =>
-            await weights.StatsAsync(days, to, (await settings.GetAsync(ct)).TargetWeightKg, ct));
+        api.MapGet("/weights/stats", async (int days, ApiDate? to, WeightService weights, SettingsService settings, CancellationToken ct) =>
+            await weights.StatsAsync(days, to?.Value, (await settings.GetAsync(ct)).TargetWeightKg, ct));
 
         return api;
     }
+
+    /// <summary>
+    /// Requests the framework refuses before an endpoint runs (unreadable JSON, a missing body, a malformed parameter)
+    /// get the API's error shape too, so the app can show every 400 the same way.
+    /// </summary>
+    public static IApplicationBuilder UseApiErrors(this IApplicationBuilder app) =>
+        app.UseWhen(http => http.Request.Path.StartsWithSegments("/api"), api => api.Use(async (http, next) =>
+        {
+            try
+            {
+                await next(http);
+            }
+            catch (BadHttpRequestException e) when (!http.Response.HasStarted)
+            {
+                http.Response.Clear();
+                http.Response.StatusCode = e.StatusCode;
+                http.Response.Headers.CacheControl = "no-store";
+                await http.Response.WriteAsJsonAsync(new ErrorDto("Ungültige Anfrage."));
+            }
+        }));
 }

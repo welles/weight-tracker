@@ -15,11 +15,11 @@ else
         @if (Target is { } target && target >= _min && target <= _max)
         {
             <line x1="@F(Left)" x2="@F(Width - Right)" y1="@F(Y(target))" y2="@F(Y(target))" class="wt-chart-target" />
-            @Label(Width - Right, Y(target) - 5, "end", "wt-chart-label wt-chart-target-label", $"Ziel {target} kg")
+            @Label(Left + 4, Y(target) - 5, "start", "wt-chart-label wt-chart-target-label", $"Ziel {target} kg")
         }
         @foreach (var p in Points)
         {
-            <circle cx="@F(X(p.Date))" cy="@F(Y(p.Kg))" r="4" class="wt-chart-dot"><title>@Format.Day(p.Date): @p.Kg kg</title></circle>
+            <circle cx="@F(X(p.Date))" cy="@F(Y(p.Kg))" r="4" class="wt-chart-dot"><title>@Format.Day(p.Date, _lastLabel): @p.Kg kg</title></circle>
         }
         @if (Points.Count > 1)
         {
@@ -80,6 +80,8 @@ else
 
     private double Y(double kg) => Top + (_max - kg) * (Height - Top - Bottom) / (_max - _min);
 
+    /// <summary>The trend line, interrupted where more than a week has no weight: nothing was measured there.</summary>
     private string TrendPath => string.Join(" ", Points.Select((p, i) =>
-        FormattableString.Invariant($"{(i == 0 ? "M" : "L")}{X(p.Date):0.#},{Y(p.Trend):0.#}")));
+        FormattableString.Invariant(
+            $"{(i == 0 || p.Date.DayNumber - Points[i - 1].Date.DayNumber > WeightService.TrendDays ? "M" : "L")}{X(p.Date):0.#},{Y(p.Trend):0.#}")));
 }
