@@ -131,7 +131,7 @@
 
     private async Task EstimateAsync() =>
         await Dialogs.ShowAsync<EstimateDialog>(null, new DialogParameters<EstimateDialog> { { d => d.Date, _date } },
-            Dialog with { BackdropClick = false });
+            Dialog with { BackdropClick = false, CloseOnEscapeKey = false });
 
     private async Task AddAsync() =>
         await Dialogs.ShowAsync<MealDialog>(null, new DialogParameters<MealDialog> { { d => d.Date, _date } }, Dialog);

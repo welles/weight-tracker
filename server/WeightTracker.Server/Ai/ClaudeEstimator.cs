@@ -27,19 +27,29 @@ public sealed class AiOptions
 /// A request the model declines is re-run on Anthropic's recommended fallback model (server-side fallbacks).
 /// </summary>
 /// <param name="http">Only for tests: a client with a canned handler.</param>
-public sealed class ClaudeEstimator(IOptions<AiOptions> options, ILogger<ClaudeEstimator> log, TimeProvider time, HttpClient? http = null)
+/// <param name="budget">Only for tests: the time one estimate may take, see <see cref="Budget"/>.</param>
+public sealed class ClaudeEstimator(
+    IOptions<AiOptions> options, ILogger<ClaudeEstimator> log, TimeProvider time, HttpClient? http = null, TimeSpan? budget = null)
     : IMealEstimator
 {
+    /// <summary>
+    /// The time one estimate may take, all requests included. A typical answer (search + thinking) takes under a minute;
+    /// the budget stays below Cloudflare's 100 s proxy timeout so the app gets a message instead of a Cloudflare error page.
+    /// A request cut off by it is not retried: it would most likely run out of time again and be billed twice.
+    /// </summary>
+    public static readonly TimeSpan Budget = TimeSpan.FromSeconds(85);
+
     private const string FallbackBeta = "server-side-fallback-2026-07-01";
     private const int MaxConcurrent = 2;
 
     private readonly AiOptions _options = options.Value;
     private readonly SemaphoreSlim _concurrency = new(MaxConcurrent, MaxConcurrent);
     private readonly Queue<DateTimeOffset> _recent = new();
+    private readonly TimeSpan _budget = budget ?? Budget;
     private readonly Lazy<AnthropicClient> _client = new(() =>
     {
-        // A slow answer (search + thinking) takes about a minute; a hung one is cut off after two, retried once.
-        var timeout = TimeSpan.FromMinutes(2);
+        // Errors (5xx, 429, connection) are retried once; the overall budget in RunAsync stops a retry after a timeout.
+        var timeout = (budget ?? Budget) + TimeSpan.FromSeconds(5);
         return http is null
             ? new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = timeout, MaxRetries = 1 }
             : new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = timeout, MaxRetries = 1, HttpClient = http };
@@ -51,11 +61,11 @@ public sealed class ClaudeEstimator(IOptions<AiOptions> options, ILogger<ClaudeE
     {
         var images = EstimateValidation.Validate(request);
         if (!Available) throw new EstimateException("Die KI-Schätzung ist nicht eingerichtet.", statusCode: StatusCodes.Status503ServiceUnavailable);
-        TakeQuota();
         if (!await _concurrency.WaitAsync(TimeSpan.Zero, ct))
             throw new EstimateException("Es laufen schon zwei Schätzungen. Bitte kurz warten.", statusCode: StatusCodes.Status503ServiceUnavailable);
         try
         {
+            TakeQuota();
             return await RunAsync(request, images, ct);
         }
         finally
@@ -102,29 +112,45 @@ public sealed class ClaudeEstimator(IOptions<AiOptions> options, ILogger<ClaudeE
             Messages = [new BetaUserMessageParam { Content = content }],
         };
 
-        BetaMessage response;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(_budget);
         try
         {
-            response = await _client.Value.Beta.Messages.Create(parameters, ct);
+            var response = await _client.Value.Beta.Messages.Create(parameters, deadline.Token);
             Log(response);
             // The search loop hit the server's iteration limit (rare with at most 5 searches): estimate once more from what
             // the model knows, without searching, instead of resuming a turn full of search results.
             if (response.StopReason == "pause_turn")
             {
                 log.LogWarning("Estimate paused after searching; asking again without search");
-                response = await _client.Value.Beta.Messages.Create(parameters with { Tools = null }, ct);
+                response = await _client.Value.Beta.Messages.Create(parameters with { Tools = null }, deadline.Token);
                 Log(response);
             }
+            return Read(response, final);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception e) when (e is AnthropicException or HttpRequestException or TaskCanceledException)
+        catch (EstimateException)
         {
-            throw Translate(e);
+            throw;
         }
+        catch (OperationCanceledException e) when (deadline.IsCancellationRequested)
+        {
+            log.LogWarning(e, "Estimate took longer than {Budget}", _budget);
+            throw new EstimateException("Die KI hat zu lange gebraucht. Bitte noch einmal versuchen oder die Beschreibung vereinfachen.", e,
+                StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Exception e)
+        {
+            // API errors, network errors, and also an answer the SDK cannot read (unexpected JSON or block shape).
+            throw Translate(e, images.Count > 0);
+        }
+    }
 
+    private EstimateDto Read(BetaMessage response, bool final)
+    {
         if (response.StopReason == "refusal")
             throw new EstimateException("Die KI hat die Schätzung abgelehnt. Bitte die Beschreibung umformulieren oder von Hand eintragen.");
         if (response.StopReason == "max_tokens")
@@ -155,10 +181,10 @@ public sealed class ClaudeEstimator(IOptions<AiOptions> options, ILogger<ClaudeE
     }
 
     private void Log(BetaMessage response) =>
-        log.LogInformation("Estimate: stop {Stop}, {Input} in / {Output} out tokens, {Searches} searches", response.StopReason,
-            response.Usage.InputTokens, response.Usage.OutputTokens, response.Usage.ServerToolUse?.WebSearchRequests ?? 0);
+        log.LogInformation("Estimate by {Model}: stop {Stop}, {Input} in / {Output} out tokens, {Searches} searches",
+            response.Model.Raw(), response.StopReason, response.Usage.InputTokens, response.Usage.OutputTokens, response.Usage.ServerToolUse?.WebSearchRequests ?? 0);
 
-    private EstimateException Translate(Exception e)
+    private EstimateException Translate(Exception e, bool withPhotos)
     {
         var type = (e as AnthropicServiceException)?.Type;
         switch (type)
@@ -168,11 +194,16 @@ public sealed class ClaudeEstimator(IOptions<AiOptions> options, ILogger<ClaudeE
                 return new EstimateException("Die KI-Schätzung ist falsch eingerichtet.", e, StatusCodes.Status503ServiceUnavailable);
             case "invalid_request_error" or "request_too_large":
                 log.LogWarning(e, "Claude API refused the request ({Type})", type);
-                return new EstimateException("Die KI konnte die Anfrage nicht verarbeiten, z. B. ein Foto. Bitte ein anderes Foto versuchen.", e);
+                return new EstimateException(withPhotos
+                    ? "Die KI konnte die Anfrage nicht verarbeiten, vielleicht ein Foto. Bitte ein anderes Foto versuchen."
+                    : "Die KI konnte die Anfrage nicht verarbeiten.", e);
             case "rate_limit_error" or "overloaded_error":
                 log.LogWarning(e, "Claude API busy ({Type})", type);
                 return new EstimateException("Die KI ist gerade ausgelastet. Bitte gleich noch einmal versuchen.", e,
                     StatusCodes.Status503ServiceUnavailable);
+            case null when e is not (AnthropicException or HttpRequestException or TaskCanceledException):
+                log.LogError(e, "Unreadable Claude API answer");
+                return new EstimateException("Die Antwort der KI war unlesbar. Bitte noch einmal versuchen.", e);
             default:
                 log.LogWarning(e, "Claude request failed");
                 return new EstimateException("Die KI ist gerade nicht erreichbar. Bitte später noch einmal versuchen.", e);

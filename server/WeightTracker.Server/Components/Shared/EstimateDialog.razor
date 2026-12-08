@@ -114,8 +114,6 @@
     private const int PhotoSize = 1568;
     private const long MaxPhotoBytes = 15 * 1024 * 1024;
     private static readonly TimeSpan PhotoTimeout = TimeSpan.FromSeconds(20);
-    private static readonly HashSet<string> BrowserImageTypes =
-        new(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/avif"], StringComparer.OrdinalIgnoreCase);
 
     private readonly CancellationTokenSource _cts = new();
     private readonly List<Photo> _photos = [];
@@ -140,13 +138,13 @@
             if (files.Count > free) _error = $"Höchstens {EstimateValidation.MaxImages} Fotos – die übrigen wurden weggelassen.";
             foreach (var file in files.Take(free))
             {
-                // Only types the browser can draw: for others (HEIC outside Safari, PDF) scaling would never finish.
-                if (!BrowserImageTypes.Contains(file.ContentType))
+                // Some Android pickers send no type; HEIC works where the browser can draw it (Safari).
+                if (file.ContentType is { Length: > 0 } type && !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                 {
-                    _error = "Dieses Bildformat wird nicht unterstützt (JPEG, PNG, WebP oder GIF).";
+                    _error = "Das ist kein Foto.";
                     continue;
                 }
-                // Blazor's scaling never returns for an image the browser cannot decode: give up after a while.
+                // Blazor's scaling never returns for an image the browser cannot decode (e.g. HEIC in Chrome): give up after a while.
                 var scaled = await file.RequestImageFileAsync("image/jpeg", PhotoSize, PhotoSize).AsTask().WaitAsync(PhotoTimeout, _cts.Token);
                 using var stream = new MemoryStream();
                 await scaled.OpenReadStream(MaxPhotoBytes, _cts.Token).CopyToAsync(stream, _cts.Token).WaitAsync(PhotoTimeout, _cts.Token);
@@ -157,7 +155,7 @@
         catch (Exception e) when (e is IOException or InvalidOperationException or JSException or TimeoutException)
         {
             Log.LogInformation(e, "Photo could not be read");
-            _error = "Das Foto konnte nicht gelesen werden.";
+            _error = "Das Foto konnte nicht gelesen werden. Bitte als JPEG oder PNG versuchen.";
         }
         finally
         {
@@ -171,13 +169,16 @@
     private Task RefineAsync()
     {
         var answers = _estimate!.Questions.Select((q, i) => new QuestionAnswer(q, _answers[i] ?? "")).ToList();
-        return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, _estimate, _correction));
+        // The proposal as the user edited it, so a corrected title or calorie count is not overwritten.
+        var previous = _estimate with { Title = string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title.Trim(), Calories = _calories ?? _estimate.Calories };
+        return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction));
     }
 
     private List<EstimateImage> Images() => _photos.Select(p => new EstimateImage(p.Base64)).ToList();
 
     private async Task RunAsync(EstimateRequest request)
     {
+        if (_busy) return;
         _busy = true;
         _error = null;
         try
@@ -196,6 +197,12 @@
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
         }
+        catch (Exception e)
+        {
+            // Keep the dialog (description, photos) alive whatever goes wrong.
+            Log.LogError(e, "Estimate failed");
+            _error = "Die Schätzung ist fehlgeschlagen. Bitte noch einmal versuchen.";
+        }
         finally
         {
             _busy = false;
@@ -204,7 +211,8 @@
 
     private async Task SaveAsync()
     {
-        if (_estimate is null || _calories is not { } calories) return;
+        if (_busy || _estimate is null || _calories is not { } calories) return;
+        _busy = true;
         try
         {
             await Meals.AddAsync(new MealInput(Date, _title ?? "", calories, _estimate.HealthScore, _estimate.HealthReason));
@@ -214,6 +222,10 @@
         catch (ValidationException e)
         {
             _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 
