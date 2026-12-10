@@ -29,6 +29,10 @@
         {
             <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="DeleteAsync" Disabled="_busy">Löschen</MudButton>
         }
+        @if (_entryDate != Clock.Today)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="TodayAsync" Disabled="_busy" Class="ml-auto">Heute</MudButton>
+        }
     </div>
 </MudPaper>
 
@@ -186,6 +190,9 @@
         _entryKg = null;
         await LoadEntryAsync();
     }
+
+    /// <summary>Back to today's entry, as if today were picked in the date picker.</summary>
+    private Task TodayAsync() => OnEntryDateChanged(Clock.Today.ToDateTime(TimeOnly.MinValue));
 
     private async Task OnRangeChanged(int days)
     {

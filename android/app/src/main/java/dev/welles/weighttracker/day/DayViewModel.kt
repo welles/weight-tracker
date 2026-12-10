@@ -96,6 +96,8 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
         } else load(silent = true)
     }
 
+    fun today() = show(LocalDate.now())
+
     fun previous() = show(_date.value.minusDays(1))
 
     fun next() = show(_date.value.plusDays(1))

@@ -55,6 +55,7 @@ import dev.welles.weighttracker.ui.MealIcon
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.SectionCard
 import dev.welles.weighttracker.ui.Smiley
+import dev.welles.weighttracker.ui.TodayButton
 import dev.welles.weighttracker.ui.WholeNumberField
 import dev.welles.weighttracker.ui.bad
 import dev.welles.weighttracker.ui.parseWhole
@@ -95,6 +96,7 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
                 Text(vm.title(date), style = MaterialTheme.typography.titleLarge)
                 Text(Format.long(date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (date != LocalDate.now()) TodayButton(onClick = vm::today)
             IconButton(onClick = vm::next, enabled = date < LocalDate.now()) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Tag") }
         }
         LoadContent(load, onRetry = { vm.load() }) { day ->

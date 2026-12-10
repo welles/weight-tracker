@@ -11,7 +11,11 @@
 <div class="wt-day-header">
     <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Vorheriger Monat" Href="@MonthHref(_first.AddMonths(-1))"
                    Disabled="@(_first <= WeightTracker.Server.Data.Limits.MinDate)" />
-    <MudText Typo="Typo.h6" HtmlTag="h1">@_first.ToString("MMMM yyyy", Format.German)</MudText>
+    <MudText Typo="Typo.h6" HtmlTag="h1" Class="wt-day-title">@_first.ToString("MMMM yyyy", Format.German)</MudText>
+    @if (_first != new DateOnly(Clock.Today.Year, Clock.Today.Month, 1))
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Href="/calendar" Class="wt-today">Heute</MudButton>
+    }
     <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Nächster Monat" Href="@MonthHref(_first.AddMonths(1))"
                    Disabled="@(_first.AddMonths(1) > Clock.Today)" />
 </div>

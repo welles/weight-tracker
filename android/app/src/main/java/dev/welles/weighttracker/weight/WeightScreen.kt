@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,6 +46,7 @@ import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.LoadContent
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.SectionCard
+import dev.welles.weighttracker.ui.TodayButton
 import dev.welles.weighttracker.ui.Trend
 import dev.welles.weighttracker.ui.WholeNumberField
 import dev.welles.weighttracker.ui.bad
@@ -80,10 +82,14 @@ fun WeightScreen(vm: WeightViewModel, onOpenSettings: () -> Unit) {
                 EntryDate(ui.entryDate, vm::pickDate, Modifier.weight(1f))
                 WholeNumberField(ui.entryKg, vm::setKg, "Gewicht", "kg", Modifier.weight(1f), onDone = { vm.save() })
             }
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.save() }, enabled = !ui.busy && parseWhole(ui.entryKg) != null) { Text("Speichern") }
                 if (ui.existingKg != null) {
                     TextButton(onClick = { confirmDelete = true }, enabled = !ui.busy) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
+                }
+                if (ui.entryDate != LocalDate.now()) {
+                    Spacer(Modifier.weight(1f))
+                    TodayButton(enabled = !ui.busy) { vm.pickDate(LocalDate.now()) }
                 }
             }
         }
