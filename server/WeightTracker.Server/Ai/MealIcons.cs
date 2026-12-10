@@ -97,7 +97,8 @@ public sealed class ClaudeIconDrawer(IOptions<AiOptions> options) : IIconDrawer
 /// Dishes with the same title (case and spaces aside) share one icon: a dish eaten again is not drawn again. An icon stays
 /// until the title changes (<see cref="MealService.UpdateAsync"/> clears it) or the drawing style does (<see cref="IconSvg.Style"/>).
 /// Drawing is slow and not cheap, so one at a time, the newest dishes first, at most <see cref="PerDay"/> a day; a title
-/// whose drawing failed waits <see cref="RetryAfter"/> (longer each time) and is given up after <see cref="MaxAttempts"/>.
+/// whose drawing failed waits <see cref="RetryAfter"/> (longer each time) and is given up for a week after <see cref="MaxAttempts"/>;
+/// after the AI failed to answer, nothing is drawn for <see cref="OutagePause"/> (longer each time).
 /// </summary>
 public sealed class MealIconPainter(
     IDbContextFactory<AppDbContext> db, IIconDrawer drawer, ChangeNotifier changes, TimeProvider time, IOptions<AiOptions> options,
@@ -107,6 +108,9 @@ public sealed class MealIconPainter(
 
     /// <summary>A title the model cannot draw is not paid for over and over.</summary>
     public const int MaxAttempts = 4;
+
+    /// <summary>A title given up on is tried afresh after this long (its failures may have been a long outage after all).</summary>
+    public static readonly TimeSpan GiveUpFor = TimeSpan.FromDays(7);
 
     /// <summary>After the AI failed to answer (outage, rate limit, bad key): no drawing for this long, twice as long each time, at most <see cref="MaxPause"/>.</summary>
     public static readonly TimeSpan OutagePause = TimeSpan.FromMinutes(10);
@@ -125,9 +129,14 @@ public sealed class MealIconPainter(
     /// <summary>The title being drawn right now (<see cref="Key"/>), else null.</summary>
     private volatile string? _drawing;
 
-    /// <summary>No drawing before this time (after the AI failed to answer); the pause that follows the next failure.</summary>
-    private DateTimeOffset _pausedUntil;
+    /// <summary>
+    /// No drawing before this time (UTC ticks, after the AI failed to answer; read by requests through <see cref="WillDraw"/>,
+    /// hence a long that is read and written whole); the pause that follows the next failure.
+    /// </summary>
+    private long _pausedUntil;
     private TimeSpan _nextPause = OutagePause;
+
+    private bool Paused => time.GetUtcNow().UtcTicks < Volatile.Read(ref _pausedUntil);
 
     /// <summary>
     /// Whether a dish with this title and no icon gets one soon (the clients show a placeholder that breathes): there is
@@ -139,7 +148,7 @@ public sealed class MealIconPainter(
         if (!drawer.Available || PerDay == 0) return false;
         var key = Key(title);
         if (_drawing == key) return true;
-        if (time.GetUtcNow() < _pausedUntil) return false;
+        if (Paused) return false;
         var drawn = _day == DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime) ? _drawnToday : 0;
         return drawn < PerDay && !Waiting(key, time.GetUtcNow());
     }
@@ -159,7 +168,7 @@ public sealed class MealIconPainter(
             while ((await MissingAsync(ct)).FirstOrDefault(m => !tried.Contains(m.Key)) is { Key: not null } next)
             {
                 tried.Add(next.Key);
-                if (!drawer.Available || time.GetUtcNow() < _pausedUntil || !TryStartDrawing()) break;
+                if (!drawer.Available || Paused || !TryStartDrawing()) break;
                 string? icon;
                 _drawing = next.Key;
                 try
@@ -169,9 +178,10 @@ public sealed class MealIconPainter(
                 catch (Exception e) when (!ct.IsCancellationRequested)
                 {
                     // Outage, rate limit, bad key: not the dish's fault, but no drawing for a while (each try may be paid).
-                    // A timeout may well be the dish's (the model got lost in it): it also counts as a failed drawing.
+                    // A timeout or a request refused for its content may well be the dish's: it also counts as a failed
+                    // drawing, so the dish waits and the others get their turn.
                     Pause(e);
-                    if (IsTimeout(e)) Failed(next.Key);
+                    if (DishsFault(e)) Failed(next.Key);
                     changes.Notify(); // the placeholders stop breathing
                     break;
                 }
@@ -269,17 +279,37 @@ public sealed class MealIconPainter(
 
     private void Pause(Exception e)
     {
-        _pausedUntil = time.GetUtcNow() + _nextPause;
+        Volatile.Write(ref _pausedUntil, (time.GetUtcNow() + _nextPause).UtcTicks);
         log.LogWarning(e, "Drawing a dish icon failed; no drawing for {Pause}", _nextPause);
         _nextPause = TimeSpan.FromTicks(Math.Min(_nextPause.Ticks * 2, MaxPause.Ticks));
     }
 
-    private static bool IsTimeout(Exception e) =>
-        e is OperationCanceledException or TimeoutException || e.InnerException is TimeoutException or OperationCanceledException;
+    /// <summary>
+    /// A timeout (anywhere in the chain, however the SDK wraps it), a request refused for what it asks or an answer the SDK
+    /// cannot read: possibly the dish's own doing. Not an outage, rate limit or bad key.
+    /// </summary>
+    internal static bool DishsFault(Exception e)
+    {
+        for (var x = e; x is not null; x = x.InnerException)
+        {
+            if (x is OperationCanceledException or TimeoutException or Anthropic.Exceptions.AnthropicInvalidDataException) return true;
+            if (x is Anthropic.Exceptions.AnthropicServiceException s && s.Type == "invalid_request_error") return true;
+        }
+        return false;
+    }
 
-    /// <summary>After a failed drawing: <see cref="RetryAfter"/>, then twice as long each time, and after <see cref="MaxAttempts"/> no more.</summary>
-    private bool Waiting(string key, DateTimeOffset now) =>
-        _failed.TryGetValue(key, out var f) && (f.Count >= MaxAttempts || now - f.At < RetryAfter * Math.Pow(2, f.Count - 1));
+    /// <summary>
+    /// After a failed drawing: <see cref="RetryAfter"/>, then twice as long each time; after <see cref="MaxAttempts"/> none
+    /// for <see cref="GiveUpFor"/>, then afresh.
+    /// </summary>
+    private bool Waiting(string key, DateTimeOffset now)
+    {
+        if (!_failed.TryGetValue(key, out var f)) return false;
+        if (f.Count < MaxAttempts) return now - f.At < RetryAfter * Math.Pow(2, f.Count - 1);
+        if (now - f.At < GiveUpFor) return true;
+        _failed.TryRemove(KeyValuePair.Create(key, f));
+        return false;
+    }
 
     private void Failed(string key)
     {

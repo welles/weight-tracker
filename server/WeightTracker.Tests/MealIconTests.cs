@@ -109,10 +109,39 @@ public sealed class MealIconTests : IAsyncLifetime
         _drawer.Answer = Svg;
         Assert.Equal(0, await Painter.RunAsync()); // given up
         Assert.Null((await GetAsync(meal.Id)).Icon);
+        Assert.False((await GetAsync(meal.Id)).IconPending);
 
         // Renamed: a new title, tried afresh.
         await _http.PutAsJsonAsync($"/api/v1/meals/{meal.Id}", new MealInput(Today, "Pizza Margherita", 800));
         Assert.Equal(1, await Painter.RunAsync());
+    }
+
+    [Fact]
+    public async Task A_title_given_up_on_is_tried_again_after_a_week()
+    {
+        _drawer.Answer = "not svg";
+        var meal = await AddAsync("Pizza");
+        for (var i = 0; i < MealIconPainter.MaxAttempts; i++)
+        {
+            await Painter.RunAsync();
+            _server.Time.Advance(MealIconPainter.RetryAfter * Math.Pow(2, i));
+        }
+        _drawer.Answer = Svg;
+        Assert.Equal(0, await Painter.RunAsync());
+        _server.Time.Advance(MealIconPainter.GiveUpFor);
+        Assert.True((await GetAsync(meal.Id)).IconPending);
+        Assert.Equal(1, await Painter.RunAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_timeout_deep_in_the_chain_is_the_dishs_fault_an_outage_is_not(bool timeout)
+    {
+        Exception e = timeout
+            ? new HttpRequestException("send", new IOException("read", new TimeoutException()))
+            : new HttpRequestException("down", new IOException("reset"));
+        Assert.Equal(timeout, MealIconPainter.DishsFault(e));
     }
 
     [Fact]

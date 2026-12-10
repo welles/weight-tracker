@@ -77,6 +77,9 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
     private var iconsFor: Set<Int> = emptySet()
     private var iconPolls = 0
 
+    /** The day screen is in front: only then is the day read again for icons still being drawn. */
+    private var onScreen = false
+
     // The first load comes from the screen's resume (refresh).
     init {
         viewModelScope.launch { api.changes.collect { load(silent = true) } }
@@ -99,12 +102,19 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
 
     /** Back to the screen (or the app): today may have changed, and data may have changed in the web app. */
     fun refresh() {
+        onScreen = true
         iconPolls = 0 // back on the screen: wait for icons still being drawn once more
         if (followsToday && _date.value != LocalDate.now()) {
             _date.value = LocalDate.now()
             load()
         } else load(silent = true)
         if (container.meta.value == null) viewModelScope.launch { container.refreshMeta() }
+    }
+
+    /** The day screen went to the background or away: no more reading the day for icons. */
+    fun leave() {
+        onScreen = false
+        iconJob?.cancel()
     }
 
     /** [silent]: keep showing the day while it is read again (no spinner, an error only as a message while on screen). */
@@ -137,7 +147,7 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
             iconPolls = 0
         }
         iconJob?.cancel()
-        if (missing.isEmpty() || iconPolls >= ICON_POLLS) return
+        if (missing.isEmpty() || !onScreen || iconPolls >= ICON_POLLS) return
         iconPolls++
         iconJob = viewModelScope.launch {
             delay(ICON_POLL_MS)
