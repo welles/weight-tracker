@@ -29,14 +29,20 @@ data class AmountInput(val quantity: String = "1", val unit: String = "", val ca
     fun withQuantity(text: String): AmountInput {
         val typed = cleanAmount(text)
         val q = parseAmount(typed)?.takeIf { it > 0 && it <= MAX_QUANTITY }
-        return if (q != null && rate != null) copy(quantity = typed, calories = (rate * q).roundToInt().toString()) else copy(quantity = typed)
+        return when {
+            q == null -> copy(quantity = typed)
+            rate != null -> copy(quantity = typed, calories = (rate * q).roundToInt().toString())
+            // Calories typed while there was no amount: they stay, and the rate follows from them.
+            else -> copy(quantity = typed, rate = kcal?.let { it / q })
+        }
     }
 
     fun withCalories(text: String): AmountInput {
         val typed = text.filter(Char::isDigit).take(6)
         val k = parseWhole(typed)
         val q = amount
-        return copy(calories = typed, rate = if (k != null && q != null) k / q else rate)
+        // Calories typed without a valid amount drop the old rate: the next amount must not overwrite them with it.
+        return copy(calories = typed, rate = if (k != null && q != null) k / q else if (k != null) null else rate)
     }
 
     fun withUnit(text: String): AmountInput = copy(unit = text.take(UNIT_LENGTH))

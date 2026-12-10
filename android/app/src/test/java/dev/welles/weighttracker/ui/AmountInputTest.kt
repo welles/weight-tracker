@@ -29,6 +29,13 @@ class AmountInputTest {
     }
 
     @Test
+    fun caloriesTypedWithoutAnAmountStay() {
+        val typed = drink.withQuantity("").withCalories("300").withQuantity("1")
+        assertEquals(AmountInput("1", "l", "300", 300.0), typed)
+        assertEquals("600", typed.withQuantity("2").calories)
+    }
+
+    @Test
     fun plusAndMinusStepByWholeNumbers() {
         val cappuccino = AmountInput.of(1.0, null, 85)
         assertEquals(AmountInput("2", "", "170", 85.0), cappuccino.more())

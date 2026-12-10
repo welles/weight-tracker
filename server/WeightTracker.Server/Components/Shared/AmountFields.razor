@@ -61,6 +61,8 @@
             Calories = (int)Math.Round(Math.Min(rate * amount, int.MaxValue));
             await CaloriesChanged.InvokeAsync(Calories);
         }
+        // Calories typed while there was no amount: they stay, and the rate follows from them.
+        else if (quantity is { } typed && Calories is { } kcal) _rate = kcal / typed;
         _seen = (Quantity, Calories);
         await QuantityChanged.InvokeAsync(quantity);
     }
@@ -68,7 +70,8 @@
     private async Task OnCaloriesAsync(int? calories)
     {
         Calories = calories;
-        if (Quantity > 0 && calories is { } c) _rate = c / Quantity.Value;
+        // Calories typed without a valid amount drop the old rate: the next amount must not overwrite them with it.
+        if (calories is { } c) _rate = Quantity > 0 ? c / Quantity.Value : null;
         _seen = (Quantity, Calories);
         await CaloriesChanged.InvokeAsync(calories);
     }
