@@ -140,6 +140,8 @@ public sealed class PromptTests
         Assert.Equal(("Mezzo Mix", 0.5, "l", 210), (e.Title, e.Quantity, e.Unit, e.Calories));
         var cookies = Prompts.Parse("""{"questions":[],"title":"Plätzchen","quantity":10,"unit":"","calories":500,"health_score":2,"health_reason":"","basis":""}""", false);
         Assert.Equal((10.0, null as string), (cookies.Quantity, cookies.Unit));
+        var tab = Prompts.Parse("""{"questions":[],"title":"Saft","quantity":1,"unit":"Fla\tsche\n","calories":100,"health_score":3,"health_reason":"","basis":""}""", false);
+        Assert.Equal("Fla sche", tab.Unit);
         // Without an amount (or a nonsensical one) it is one piece, without a unit.
         Assert.Equal((1.0, null as string), (Prompts.Parse(Answer, false).Quantity, Prompts.Parse(Answer, false).Unit));
         var broken = Prompts.Parse(Answer.Replace("\"calories\"", "\"quantity\":0,\"unit\":\"l\",\"calories\""), false);

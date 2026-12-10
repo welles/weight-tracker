@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
  * How much of a dish, as typed: [quantity] ("0,5"), a free [unit] ("l", "Packung"; empty = pieces) and the [calories] of
  * the whole of it. [rate] (calories per unit) is kept while the amount is typed, so that changing it scales the
  * calories (0,5 l → 1 l: 210 → 420 kcal) and "0" on the way to "0,5" does not lose it; typing calories sets it anew.
+ * Calories typed without a valid amount leave no rate: they stay until they are typed again or − / + is used.
  */
 @Serializable
 data class AmountInput(val quantity: String = "1", val unit: String = "", val calories: String = "", val rate: Double? = null) {
@@ -29,12 +30,8 @@ data class AmountInput(val quantity: String = "1", val unit: String = "", val ca
     fun withQuantity(text: String): AmountInput {
         val typed = cleanAmount(text)
         val q = parseAmount(typed)?.takeIf { it > 0 && it <= MAX_QUANTITY }
-        return when {
-            q == null -> copy(quantity = typed)
-            rate != null -> copy(quantity = typed, calories = (rate * q).roundToInt().toString())
-            // Calories typed while there was no amount: they stay, and the rate follows from them.
-            else -> copy(quantity = typed, rate = kcal?.let { it / q })
-        }
+        // Without a rate the calories were typed without an amount: they stay as typed, however the amount is typed.
+        return if (q != null && rate != null) copy(quantity = typed, calories = (rate * q).roundToInt().toString()) else copy(quantity = typed)
     }
 
     fun withCalories(text: String): AmountInput {
@@ -51,10 +48,17 @@ data class AmountInput(val quantity: String = "1", val unit: String = "", val ca
     val number: Double? get() = parseAmount(quantity)
 
     /** One more (a second cappuccino): the next whole number, from what is typed, within 1 … [MAX_QUANTITY]. */
-    fun more(): AmountInput = withQuantity(Format.amount((kotlin.math.floor(number ?: 0.0) + 1).coerceIn(1.0, MAX_QUANTITY)))
+    fun more(): AmountInput = withRate().withQuantity(Format.amount((kotlin.math.floor(number ?: 0.0) + 1).coerceIn(1.0, MAX_QUANTITY)))
 
     /** One less, down to 1; from a too large number to [MAX_QUANTITY]. */
-    fun less(): AmountInput = withQuantity(Format.amount((kotlin.math.ceil(number ?: 2.0) - 1).coerceIn(1.0, MAX_QUANTITY)))
+    fun less(): AmountInput = withRate().withQuantity(Format.amount((kotlin.math.ceil(number ?: 2.0) - 1).coerceIn(1.0, MAX_QUANTITY)))
+
+    /** − and + scale from what is there now, also after calories typed without an amount. */
+    private fun withRate(): AmountInput {
+        val q = amount
+        val k = kcal
+        return if (rate == null && q != null && k != null) copy(rate = k / q) else this
+    }
 
     companion object {
         fun of(quantity: Double, unit: String?, calories: Int): AmountInput =
