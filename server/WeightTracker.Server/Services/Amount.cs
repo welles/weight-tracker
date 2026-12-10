@@ -27,4 +27,15 @@ public static class Amount
 
     /// <summary>The title with the amount in front: "0,5 l Mezzo Mix", "10× Plätzchen", "Cappuccino".</summary>
     public static string Label(double quantity, string? unit, string title) => Of(quantity, unit) is { Length: > 0 } amount ? $"{amount} {title}" : title;
+
+    /// <summary>
+    /// "85 kcal je Stück", "420 kcal je l": calories per unit. A unit written out ("Scheiben", "Packungen") would often be in
+    /// the plural, so it is "je Einheit" then; abbreviations (l, g, ml, EL) read right.
+    /// </summary>
+    public static string PerUnit(double rate, string? unit)
+    {
+        var kcal = rate.ToString(rate < 10 ? "N1" : "N0", German);
+        var per = string.IsNullOrWhiteSpace(unit) ? "Stück" : unit.Trim().Length <= 3 ? unit.Trim() : "Einheit";
+        return $"{kcal} kcal je {per}";
+    }
 }

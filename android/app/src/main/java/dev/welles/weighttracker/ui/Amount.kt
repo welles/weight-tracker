@@ -13,7 +13,8 @@ import kotlinx.serialization.json.Json
  * How much of a dish, as typed: [quantity] ("0,5"), a free [unit] ("l", "Packung"; empty = pieces) and the [calories] of
  * the whole of it. [rate] (calories per unit) is kept while the amount is typed, so that changing it scales the
  * calories (0,5 l → 1 l: 210 → 420 kcal) and "0" on the way to "0,5" does not lose it; typing calories sets it anew.
- * Calories typed without a valid amount leave no rate: they stay until they are typed again or − / + is used.
+ * Calories typed without a rate (a new dish) or without a valid amount leave no rate: they stay as typed until − / +
+ * is used, which takes the rate from what is there.
  */
 @Serializable
 data class AmountInput(val quantity: String = "1", val unit: String = "", val calories: String = "", val rate: Double? = null) {
@@ -38,8 +39,10 @@ data class AmountInput(val quantity: String = "1", val unit: String = "", val ca
         val typed = text.filter(Char::isDigit).take(6)
         val k = parseWhole(typed)
         val q = amount
-        // Calories typed without a valid amount drop the old rate: the next amount must not overwrite them with it.
-        return copy(calories = typed, rate = if (k != null && q != null) k / q else if (k != null) null else rate)
+        // Typed calories rescale the rate only if the dish had one (a saved dish, a proposal): in a new dish they are the
+        // whole amount however it is typed afterwards ("300" kcal, then "200" g is not 60.000 kcal). Typed without a
+        // valid amount, they drop it: the next amount must not overwrite them with it.
+        return copy(calories = typed, rate = if (k == null) rate else if (rate != null && q != null) k / q else null)
     }
 
     fun withUnit(text: String): AmountInput = copy(unit = text.take(UNIT_LENGTH))

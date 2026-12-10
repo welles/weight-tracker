@@ -7,6 +7,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** German formatting like the web app's (fixed names: Java's own differ from .NET's, e.g. "Mo." instead of "Mo"). */
 object Format {
@@ -38,6 +39,20 @@ object Format {
 
     /** "0,5", "10", "0,125": an amount without trailing zeros. */
     fun amount(quantity: Double): String = quantity.plain().replace('.', ',')
+
+    /**
+     * "85 kcal je Stück", "420 kcal je l": calories per unit. A unit written out ("Scheiben", "Packungen") would often be
+     * in the plural, so it is "je Einheit" then; abbreviations (l, g, ml, EL) read right.
+     */
+    fun perUnit(rate: Double, unit: String?): String {
+        val kcal = if (rate < 10) decimal(rate) else number(rate.roundToInt())
+        val per = when {
+            unit.isNullOrBlank() -> "Stück"
+            unit.trim().length <= 3 -> unit.trim()
+            else -> "Einheit"
+        }
+        return "$kcal kcal je $per"
+    }
 
     /** "0,5 l Mezzo Mix", "10× Plätzchen", "Cappuccino": the title with the amount in front (as the web app). */
     fun label(quantity: Double, unit: String?, title: String): String = when {

@@ -31,13 +31,21 @@ class AmountInputTest {
     }
 
     @Test
+    fun inANewDishTypedCaloriesAreTheWholeAmount() {
+        val typed = AmountInput().withCalories("300").withQuantity("200").withUnit("g")
+        assertEquals(AmountInput("200", "g", "300", null), typed)
+        // A second cappuccino by hand: + takes the rate from what is there.
+        assertEquals("170", AmountInput().withCalories("85").more().calories)
+    }
+
+    @Test
     fun caloriesTypedWithoutAnAmountStay() {
         val cleared = drink.withQuantity("").withCalories("300")
         // However many keystrokes the amount takes.
         assertEquals(AmountInput("15", "l", "300", null), cleared.withQuantity("1").withQuantity("15"))
         assertEquals("300", cleared.withQuantity("0").withQuantity("0,").withQuantity("0,2").withQuantity("0,25").calories)
-        // Typing them again with an amount, or − / +, scales from them again.
-        assertEquals("150", cleared.withQuantity("1").withCalories("300").withQuantity("0,5").calories)
+        // Typing them again keeps them as typed too; − / + scales from what is there.
+        assertEquals("300", cleared.withQuantity("1").withCalories("300").withQuantity("0,5").calories)
         assertEquals("600", cleared.withQuantity("1").more().calories)
     }
 
