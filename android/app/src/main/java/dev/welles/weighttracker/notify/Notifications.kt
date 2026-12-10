@@ -33,6 +33,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -57,9 +58,12 @@ class Notifications(private val context: Context, private val container: AppCont
     init {
         // The first calories channel was LOW, with an icon in the status bar. An existing channel's importance
         // cannot be lowered reliably, so the quieter one has a new id and the old one goes. One the user blocked in
-        // the system settings stays blocked (null once deleted, so only the first start after the update counts).
-        val caloriesBlocked = manager.getNotificationChannel(OLD_CHANNEL_CALORIES)?.importance ==
-            NotificationManager.IMPORTANCE_NONE
+        // the system settings stays off: as the app's own switch, not as a blocked new channel, which unblocked
+        // would come back at the system's default importance instead of MIN. Null once deleted, so only the first
+        // start after the update counts; written before anything can read the setting and show the notification.
+        if (manager.getNotificationChannel(OLD_CHANNEL_CALORIES)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            runBlocking { settings.setCalories(false) }
+        }
         manager.deleteNotificationChannel(OLD_CHANNEL_CALORIES)
         manager.createNotificationChannels(
             listOf(
@@ -71,11 +75,7 @@ class Notifications(private val context: Context, private val container: AppCont
                 },
                 // MIN: only in the notification shade (at the bottom, often folded to one line), no icon in the
                 // status bar and not on the lock screen. No importance hides only the icon.
-                NotificationChannel(
-                    CHANNEL_CALORIES,
-                    "Kalorien heute",
-                    if (caloriesBlocked) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_MIN,
-                ).apply {
+                NotificationChannel(CHANNEL_CALORIES, "Kalorien heute", NotificationManager.IMPORTANCE_MIN).apply {
                     description = "Zeigt dauerhaft die Kalorien des Tages und wie viel noch zum Ziel bleibt."
                     setShowBadge(false)
                 },
