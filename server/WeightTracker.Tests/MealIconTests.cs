@@ -116,14 +116,69 @@ public sealed class MealIconTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_outage_is_not_the_dishs_fault()
+    public async Task An_outage_pauses_the_drawing_ever_longer_but_is_not_the_dishs_fault()
     {
-        _drawer.Throw = true;
+        _drawer.Throw = new HttpRequestException("down");
         var meal = await AddAsync("Döner");
+        var notified = 0;
+        _server.Get<ChangeNotifier>().Changed += () => notified++;
+
         Assert.Equal(0, await Painter.RunAsync());
-        _drawer.Throw = false;
-        Assert.Equal(1, await Painter.RunAsync()); // no waiting
+        Assert.Equal(1, notified); // the placeholder stops breathing
+        Assert.False((await GetAsync(meal.Id)).IconPending);
+        Assert.Equal(0, await Painter.RunAsync()); // paused: not asked again
+        Assert.Equal(1, _drawer.Calls);
+        _server.Time.Advance(MealIconPainter.OutagePause);
+        Assert.Equal(0, await Painter.RunAsync());
+        Assert.Equal(2, _drawer.Calls);
+        _server.Time.Advance(MealIconPainter.OutagePause); // the second pause is twice as long
+        Assert.Equal(0, await Painter.RunAsync());
+        Assert.Equal(2, _drawer.Calls);
+
+        _server.Time.Advance(MealIconPainter.OutagePause);
+        _drawer.Throw = null;
+        Assert.True((await GetAsync(meal.Id)).IconPending);
+        Assert.Equal(1, await Painter.RunAsync()); // not counted against the dish
         Assert.NotNull((await GetAsync(meal.Id)).Icon);
+    }
+
+    [Fact]
+    public async Task A_timeout_also_counts_against_the_dish()
+    {
+        _drawer.Throw = new TaskCanceledException("timeout", new TimeoutException());
+        var meal = await AddAsync("Riesenbuffet");
+        await Painter.RunAsync();
+        _server.Time.Advance(MealIconPainter.OutagePause);
+        _drawer.Throw = null;
+        Assert.Equal(0, await Painter.RunAsync()); // the dish waits after its failed drawing
+        Assert.False((await GetAsync(meal.Id)).IconPending);
+        _server.Time.Advance(MealIconPainter.RetryAfter);
+        Assert.Equal(1, await Painter.RunAsync());
+    }
+
+    [Fact]
+    public async Task An_unusable_drawing_stops_the_placeholder_on_open_pages()
+    {
+        _drawer.Answer = "not svg";
+        var meal = await AddAsync("Pizza");
+        var notified = 0;
+        _server.Get<ChangeNotifier>().Changed += () => notified++;
+        await Painter.RunAsync();
+        Assert.Equal(1, notified);
+        Assert.False((await GetAsync(meal.Id)).IconPending);
+    }
+
+    [Fact]
+    public async Task A_dish_renamed_while_its_icon_is_drawn_gets_none_of_the_old_title()
+    {
+        var meal = await AddAsync("Apfel");
+        _drawer.During = () => _http.PutAsJsonAsync($"/api/v1/meals/{meal.Id}", new MealInput(Today, "Birne", 90)).GetAwaiter().GetResult();
+        await Painter.RunAsync();
+        _drawer.During = null;
+        Assert.Equal(["Apfel", "Birne"], _drawer.Titles); // the new title drawn in the same pass
+        var renamed = await GetAsync(meal.Id);
+        Assert.Equal("Birne", renamed.Title);
+        Assert.NotNull(renamed.Icon);
     }
 
     [Fact]
@@ -190,13 +245,17 @@ public sealed class MealIconTests : IAsyncLifetime
     {
         public List<string> Titles { get; } = [];
         public string? Answer { get; set; } = Svg;
-        public bool Throw { get; set; }
+        public Exception? Throw { get; set; }
+        public int Calls { get; private set; }
+        public Action? During { get; set; }
 
         public bool Available => true;
 
         public Task<string?> DrawAsync(string title, CancellationToken ct = default)
         {
-            if (Throw) throw new HttpRequestException("down");
+            Calls++;
+            During?.Invoke();
+            if (Throw is { } e) throw e;
             Titles.Add(title);
             return Task.FromResult(Answer);
         }

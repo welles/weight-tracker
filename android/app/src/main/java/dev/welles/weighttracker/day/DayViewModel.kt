@@ -99,6 +99,7 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
 
     /** Back to the screen (or the app): today may have changed, and data may have changed in the web app. */
     fun refresh() {
+        iconPolls = 0 // back on the screen: wait for icons still being drawn once more
         if (followsToday && _date.value != LocalDate.now()) {
             _date.value = LocalDate.now()
             load()
@@ -110,6 +111,7 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
     fun load(silent: Boolean = false) {
         val date = _date.value
         loadJob?.cancel()
+        iconJob?.cancel() // the day just asked for decides whether to wait for icons
         if (!silent || _day.value !is Load.Loaded) _day.value = Load.Loading
         loadJob = viewModelScope.launch {
             try {
