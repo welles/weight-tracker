@@ -23,10 +23,10 @@ public static class Prompts
         man es natürlicherweise misst. „calories“ gilt immer für die ganze gegessene Menge.
         - Einzeln gezählte, gleiche Stücke: die Anzahl ohne Einheit („10 Plätzchen“: quantity 10, unit "").
         - Mengen mit Einheit: „0,5 l Mezzo Mix“: quantity 0.5, unit "l"; „200 g Nudeln“: 200, "g";
-          „eine Packung Gummibärchen“: 1, "Packung"; „2 Scheiben Brot“: 2, "Scheibe".
+          „eine Packung Gummibärchen“: 1, "Packung"; „2 Scheiben Brot“: 2, "Scheiben".
         - Ein einzelnes Gericht oder Getränk ohne Mengenangabe („Cappuccino“, „Spaghetti Carbonara“) und
           verschiedene Dinge zusammen („Brötchen mit Kaffee“): quantity 1, unit "".
-        Der Titel nennt die Menge nicht (z. B. „Mezzo Mix“, nicht „0,5 l Mezzo Mix“), die Einheit ist kurz und steht im Singular („Scheibe“, „Packung“).
+        Der Titel nennt die Menge nicht (z. B. „Mezzo Mix“, nicht „0,5 l Mezzo Mix“), die Einheit ist kurz.
 
         Rückfragen: Stelle höchstens zwei kurze, gezielte Fragen und nur dann, wenn die Antwort die Schätzung deutlich
         verbessern würde (z. B. Portionsgröße, Zubereitungsart, ob mit Soße). Frage nichts, was sich aus Beschreibung,
@@ -76,7 +76,8 @@ public static class Prompts
         if (request.Previous is { } p)
         {
             text.AppendLine();
-            var amount = Amount.Of(p.Quantity, p.Unit) is { Length: > 0 } a ? $"Menge {a}, " : "";
+            // Always named: an amount corrected to one piece must reach the AI too.
+            var amount = $"Menge {(Amount.Of(p.Quantity, p.Unit) is { Length: > 0 } a ? a : "1 Stück")}, ";
             text.AppendLine($"Deine bisherige Schätzung: {p.Title}, {amount}{p.Calories} kcal, Gesundheit {p.HealthScore}/5. Grundlage: {p.Basis}");
             text.AppendLine("Titel, Menge und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
                             "solange meine Antworten oder meine Korrektur nichts anderes ergeben.");
