@@ -2,9 +2,9 @@
    Changing the amount scales the calories (0,5 l → 1 l: 210 → 420 kcal); changing the calories changes the rate. *@
 
 <div class="wt-amount">
-    @* No Max: the field would silently clamp a typo; the service refuses it with a message instead. *@
-    <MudNumericField T="double?" Value="Quantity" ValueChanged="OnQuantityAsync" Label="Menge" Min="0" Culture="Format.German" Format="0.###"
-                     Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-quantity" />
+    @* Text, read by Amount.Parse: a numeric field in German would take "0.5" for 5 (a point groups thousands there). *@
+    <MudTextField T="string" Value="_text" ValueChanged="OnQuantityAsync" Label="Menge" InputMode="@(InputMode.@decimal)" MaxLength="10"
+                  Error="@(Quantity is null)" Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-quantity" />
     <MudTextField T="string" Value="Unit" ValueChanged="UnitChanged" Label="Einheit" Placeholder="Stück" MaxLength="WeightTracker.Server.Data.Limits.UnitLength"
                   Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-unit" />
 </div>
@@ -18,6 +18,7 @@
 }
 
 @code {
+    /// <summary>Null while the typed amount is none (empty, 0, too large, not a number): the dish cannot be saved then.</summary>
     [Parameter] public double? Quantity { get; set; }
 
     [Parameter] public EventCallback<double?> QuantityChanged { get; set; }
@@ -35,21 +36,29 @@
 
     // Calories per unit: kept while the amount is typed ("0" on the way to "0,5" must not lose it).
     private double? _rate;
-    private (double?, int?) _seen;
+    // The amount as typed ("0," on the way to "0,5").
+    private string _text = "";
+    private (double?, int?) _seen = (double.NaN, null);
 
     protected override void OnParametersSet()
     {
-        // A new dish or proposal from outside: its own rate.
-        if (_seen != (Quantity, Calories)) _rate = Quantity > 0 && Calories is { } c ? c / Quantity.Value : null;
+        // A new dish or proposal from outside: its own rate and amount.
+        if (_seen != (Quantity, Calories))
+        {
+            _rate = Quantity > 0 && Calories is { } c ? c / Quantity.Value : null;
+            _text = Quantity is { } q ? Amount.Number(q) : "";
+        }
         _seen = (Quantity, Calories);
     }
 
-    private async Task OnQuantityAsync(double? quantity)
+    private async Task OnQuantityAsync(string? text)
     {
+        _text = text ?? "";
+        var quantity = Amount.Parse(_text) is { } q && q > 0 && q <= WeightTracker.Server.Data.Limits.MaxQuantity ? q : (double?)null;
         Quantity = quantity;
-        if (quantity > 0 && _rate is { } rate)
+        if (quantity is { } amount && _rate is { } rate)
         {
-            Calories = (int)Math.Round(Math.Min(rate * quantity.Value, int.MaxValue));
+            Calories = (int)Math.Round(Math.Min(rate * amount, int.MaxValue));
             await CaloriesChanged.InvokeAsync(Calories);
         }
         _seen = (Quantity, Calories);

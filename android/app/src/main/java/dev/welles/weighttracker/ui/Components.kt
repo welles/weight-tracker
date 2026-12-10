@@ -205,6 +205,7 @@ fun WholeNumberField(
 @Composable
 fun AmountFields(value: AmountInput, onChange: (AmountInput) -> Unit) {
     val amount = value.amount
+    val number = value.number
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -214,10 +215,10 @@ fun AmountFields(value: AmountInput, onChange: (AmountInput) -> Unit) {
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center),
                 leadingIcon = {
-                    IconButton(onClick = { onChange(value.less()) }, enabled = amount == null || amount > 1) { Icon(Icons.Default.Remove, "Eins weniger") }
+                    IconButton(onClick = { onChange(value.less()) }, enabled = number == null || number > 1) { Icon(Icons.Default.Remove, "Eins weniger") }
                 },
                 trailingIcon = {
-                    IconButton(onClick = { onChange(value.more()) }, enabled = amount == null || amount < MAX_QUANTITY) { Icon(Icons.Default.Add, "Eins mehr") }
+                    IconButton(onClick = { onChange(value.more()) }, enabled = number == null || number < MAX_QUANTITY) { Icon(Icons.Default.Add, "Eins mehr") }
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 modifier = Modifier.weight(1.4f),
