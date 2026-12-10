@@ -156,6 +156,8 @@ public sealed class PromptTests
         Assert.Contains("Mezzo Mix, Menge 0,5 l, 210 kcal", text);
         var cookies = Prompts.User(new EstimateRequest("Plätzchen", Previous: new EstimateDto([], "Plätzchen", 500, 2, "", "", 10)), final: false);
         Assert.Contains("Plätzchen, Menge 10×, 500 kcal", cookies);
+        var one = Prompts.User(new EstimateRequest("10 Plätzchen", Correction: "nur eins", Previous: new EstimateDto([], "Plätzchen", 50, 2, "", "", 1)), final: true);
+        Assert.Contains("Plätzchen, Menge 1 Stück, 50 kcal", one);
     }
 
     [Fact]
