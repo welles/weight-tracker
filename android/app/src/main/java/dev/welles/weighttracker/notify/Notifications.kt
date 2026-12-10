@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -61,10 +62,16 @@ class Notifications(private val context: Context, private val container: AppCont
         // the system settings stays off: as the app's own switch, not as a blocked new channel, which unblocked
         // would come back at the system's default importance instead of MIN. Null once deleted, so only the first
         // start after the update counts; written before anything can read the setting and show the notification.
-        if (manager.getNotificationChannel(OLD_CHANNEL_CALORIES)?.importance == NotificationManager.IMPORTANCE_NONE) {
-            runBlocking { settings.setCalories(false) }
-        }
-        manager.deleteNotificationChannel(OLD_CHANNEL_CALORIES)
+        // A storage error must not take the start down: the old channel then stays, and the next start tries again.
+        val migrated = manager.getNotificationChannel(OLD_CHANNEL_CALORIES)?.importance != NotificationManager.IMPORTANCE_NONE ||
+            try {
+                runBlocking { settings.setCalories(false) }
+                true
+            } catch (e: Exception) {
+                Log.e("Notifications", "Blocked calories channel could not be carried over", e)
+                false
+            }
+        if (migrated) manager.deleteNotificationChannel(OLD_CHANNEL_CALORIES)
         manager.createNotificationChannels(
             listOf(
                 NotificationChannel(CHANNEL_REMINDER, "Morgendliche Erinnerung", NotificationManager.IMPORTANCE_DEFAULT).apply {
