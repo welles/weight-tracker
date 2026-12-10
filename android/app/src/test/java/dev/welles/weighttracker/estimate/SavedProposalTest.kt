@@ -33,6 +33,13 @@ class SavedProposalTest {
     }
 
     @Test
+    fun keepsARateLeftOutOnPurpose() {
+        val ui = EstimateUi(estimate = Estimate(emptyList(), "Saft", 300, 3, ""), title = "Saft", amount = AmountInput("15", "l", "300", null))
+
+        assertEquals(ui.amount, SavedProposal.decode(SavedProposal.of(ui)!!.encode())!!.restore(EstimateUi()).amount)
+    }
+
+    @Test
     fun savesNothingWithoutAProposal() {
         assertNull(SavedProposal.of(EstimateUi(description = "Käsebrot")))
         assertNull(SavedProposal.decode("{kaputt"))

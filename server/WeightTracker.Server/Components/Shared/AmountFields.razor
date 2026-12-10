@@ -74,12 +74,14 @@
     /// <summary>Tells the parent the new values; renders in between do not count as a dish from outside.</summary>
     private async Task ReportAsync(bool quantityChanged)
     {
-        _seen = (Quantity, Calories);
+        // The values as they are now: a render of the parent in between re-applies its old ones to the parameters.
+        var (quantity, calories) = (Quantity, Calories);
+        _seen = (quantity, calories);
         _reporting = true;
         try
         {
-            if (quantityChanged) await QuantityChanged.InvokeAsync(Quantity);
-            await CaloriesChanged.InvokeAsync(Calories);
+            if (quantityChanged) await QuantityChanged.InvokeAsync(quantity);
+            await CaloriesChanged.InvokeAsync(calories);
         }
         finally
         {
