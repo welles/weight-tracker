@@ -31,6 +31,25 @@ public sealed class WebAppTests : IAsyncLifetime
         Assert.Contains(text, WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync()));
     }
 
+    [Theory]
+    [InlineData("/day/2026-03-01", "href=\"/\"")]
+    [InlineData("/calendar/2026/3", "href=\"/calendar\"")]
+    public async Task A_past_day_or_month_links_back_to_today(string path, string link)
+    {
+        var html = await _http.GetStringAsync(path);
+        Assert.Contains(link, html);
+        Assert.Contains("wt-today", html);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/calendar")]
+    public async Task Today_has_no_link_back_to_today(string path)
+    {
+        var html = await _http.GetStringAsync(path);
+        Assert.DoesNotContain("wt-today", html);
+    }
+
     [Fact]
     public async Task Unknown_page_shows_the_not_found_page()
     {

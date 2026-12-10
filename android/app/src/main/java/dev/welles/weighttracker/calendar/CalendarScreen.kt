@@ -44,6 +44,7 @@ import dev.welles.weighttracker.ui.Load
 import dev.welles.weighttracker.ui.LoadContent
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.Smiley
+import dev.welles.weighttracker.ui.TodayButton
 import dev.welles.weighttracker.ui.bad
 import java.time.LocalDate
 import java.time.YearMonth
@@ -108,6 +109,7 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenDay: (LocalDate) -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Vorheriger Monat")
             }
             Text(Format.month(month.year, month.monthValue), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            if (month != YearMonth.now()) TodayButton { vm.show(YearMonth.now()) }
             IconButton(onClick = { vm.show(month.plusMonths(1)) }, enabled = month < YearMonth.now()) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Monat")
             }

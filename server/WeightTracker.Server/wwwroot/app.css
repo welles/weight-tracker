@@ -78,7 +78,9 @@ html, body { margin: 0; }
 .wt-score-5 { color: #2e7d32; }
 
 .wt-day-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.wt-day-title { text-align: center; }
+.wt-day-title { flex: 1; text-align: center; }
+/* Back to today: left of the right arrow, so that both arrows keep their place. */
+.wt-today { flex: none; }
 .wt-summary { display: flex; align-items: center; justify-content: space-between; }
 .wt-summary-kcal { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .wt-summary-goal { color: var(--mud-palette-text-secondary); margin-left: 4px; }
