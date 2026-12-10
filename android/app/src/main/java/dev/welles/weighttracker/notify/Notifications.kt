@@ -49,6 +49,9 @@ class Notifications(private val context: Context, private val container: AppCont
     private val reminderLock = Mutex()
     private val caloriesLock = Mutex()
 
+    /** An edit of the meal reminders and the alarm it sets, against one set from an older state meanwhile. */
+    private val mealLock = Mutex()
+
     val prefs: Flow<NotificationPrefs> = settings.prefs
 
     init {
@@ -101,21 +104,24 @@ class Notifications(private val context: Context, private val container: AppCont
         applyCalories(settings.current())
     }
 
-    suspend fun setMeals(enabled: Boolean) {
+    suspend fun setMeals(enabled: Boolean) = mealLock.withLock {
         settings.setMeals(enabled)
         applyMeals(settings.current())
     }
 
     /** Adds [time] to the meal times, or puts it in place of [replaced]. */
-    suspend fun setMealTime(replaced: LocalTime?, time: LocalTime) {
+    suspend fun setMealTime(replaced: LocalTime?, time: LocalTime) = mealLock.withLock {
         settings.updateMealTimes { times -> (if (replaced == null) times else times - replaced) + time }
         applyMeals(settings.current())
     }
 
-    suspend fun removeMealTime(time: LocalTime) {
+    suspend fun removeMealTime(time: LocalTime) = mealLock.withLock {
         settings.updateMealTimes { it - time }
         applyMeals(settings.current())
     }
+
+    /** Sets the meal alarm from the settings as they are now, after any edit under way. */
+    private suspend fun reapplyMeals() = mealLock.withLock { applyMeals(settings.current()) }
 
     /** The reminder led into the app to enter a dish: it has done its job. */
     fun dismissMealReminder() = manager.cancel(ID_MEAL)
@@ -132,7 +138,7 @@ class Notifications(private val context: Context, private val container: AppCont
         if (prefs.reminder && missedReminder(ZonedDateTime.now(), prefs.reminderTime, settings.reminderHandled())) {
             launch { remindIfMissing(LocalDate.now()) }
         }
-        applyMeals(prefs)
+        reapplyMeals()
         applyCalories(prefs)
     }
 
@@ -259,11 +265,16 @@ class Notifications(private val context: Context, private val container: AppCont
                 schedule(alarm, nextOccurrence(after, prefs.reminderTime, ZoneId.systemDefault()).toInstant())
                 remindIfMissing(LocalDate.ofInstant(target, ZoneId.systemDefault()))
             }
-            Alarm.Meal -> if (prefs.meals) {
-                nextOccurrence(after, prefs.mealTimes, ZoneId.systemDefault())?.let { schedule(alarm, it.toInstant()) }
+            Alarm.Meal -> {
+                // Read under the lock: an edit just made is not undone by the times from before it.
+                val enabled = mealLock.withLock {
+                    val current = settings.current()
+                    if (current.meals) nextOccurrence(after, current.mealTimes, ZoneId.systemDefault())?.let { schedule(alarm, it.toInstant()) }
+                    current.meals
+                }
                 // One delivered much later (e.g. held back by the system) would remind of a meal long past: the next
                 // one comes in time. Without a server there is nothing to enter.
-                if (Duration.between(target, Instant.now()) < MEAL_REMINDER_LATE && container.awaitConfig() != null) showMealReminder()
+                if (enabled && Duration.between(target, Instant.now()) < MEAL_REMINDER_LATE && container.awaitConfig() != null) showMealReminder()
             }
             Alarm.Midnight -> if (prefs.calories) {
                 scheduleMidnight()

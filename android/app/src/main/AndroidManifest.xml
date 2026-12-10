@@ -6,11 +6,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets Android update this app without asking, once it installed itself (USER_ACTION_NOT_REQUIRED). -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- The morning reminder and the "calories today" notification (asked for when one of them is switched on). -->
+    <!-- The morning reminder, the meal reminders and the "calories today" notification (asked for when one is switched on). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Sets the reminder's alarms again after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- The morning reminder and the midnight refresh on time, see notify/Notifications.kt (schedule). -->
+    <!-- The morning reminder, the meal reminders and the midnight refresh on time, see notify/Notifications.kt (schedule). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <application
