@@ -34,6 +34,10 @@ class AmountInputTest {
         assertEquals(AmountInput("2", "", "170", 85.0), cappuccino.more())
         assertEquals("1", drink.more().quantity)
         assertEquals("1", cappuccino.more().more().less().less().less().quantity)
+        // From a number out of range to its neighbour within the range, not back to 1.
+        assertEquals("10000", AmountInput("20000", "", "", null).more().quantity)
+        assertEquals("10000", AmountInput("20000", "", "", null).less().quantity)
+        assertEquals("1", AmountInput("abc", "", "", null).more().quantity)
     }
 
     @Test

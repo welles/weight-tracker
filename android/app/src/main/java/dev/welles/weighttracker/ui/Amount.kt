@@ -41,11 +41,14 @@ data class AmountInput(val quantity: String = "1", val unit: String = "", val ca
 
     fun withUnit(text: String): AmountInput = copy(unit = text.take(UNIT_LENGTH))
 
-    /** One more (a second cappuccino): the next whole number. */
-    fun more(): AmountInput = withQuantity(Format.amount((kotlin.math.floor(amount ?: 0.0) + 1).coerceAtMost(MAX_QUANTITY)))
+    /** The number typed, valid or not (e.g. too large); null if it is no number. */
+    val number: Double? get() = parseAmount(quantity)
 
-    /** One less, down to 1. */
-    fun less(): AmountInput = withQuantity(Format.amount((kotlin.math.ceil(amount ?: 2.0) - 1).coerceAtLeast(1.0)))
+    /** One more (a second cappuccino): the next whole number, from what is typed, within 1 … [MAX_QUANTITY]. */
+    fun more(): AmountInput = withQuantity(Format.amount((kotlin.math.floor(number ?: 0.0) + 1).coerceIn(1.0, MAX_QUANTITY)))
+
+    /** One less, down to 1; from a too large number to [MAX_QUANTITY]. */
+    fun less(): AmountInput = withQuantity(Format.amount((kotlin.math.ceil(number ?: 2.0) - 1).coerceIn(1.0, MAX_QUANTITY)))
 
     companion object {
         fun of(quantity: Double, unit: String?, calories: Int): AmountInput =
