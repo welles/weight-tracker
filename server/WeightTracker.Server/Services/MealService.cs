@@ -4,23 +4,32 @@ using WeightTracker.Server.Data;
 namespace WeightTracker.Server.Services;
 
 /// <summary>A dish of a day.</summary>
+/// <param name="Calories">The whole dish, all pieces together: <see cref="Quantity"/> × <see cref="UnitCalories"/>.</param>
 /// <param name="HealthScore">1 (bad) … 5 (optimal); null for a dish entered by hand.</param>
 /// <param name="Icon">The AI's icon of the dish, a sanitised SVG on a 64×64 canvas; null until it is drawn (a few seconds to minutes after the dish is entered or renamed).</param>
 /// <param name="IconPending">No icon yet, and the AI is about to draw it: the clients show a placeholder that breathes. False when
 /// there is no AI, today's drawings are used up or the AI gave up on the title (then the icon's place stays empty).</param>
 public sealed record MealDto(
-    int Id, DateOnly Date, string Title, int Calories, int? HealthScore, string? HealthReason, string? Icon = null, bool IconPending = false);
+    int Id, DateOnly Date, string Title, int Calories, int? HealthScore, string? HealthReason, string? Icon = null, bool IconPending = false,
+    int Quantity = 1)
+{
+    /// <summary>Calories of one piece.</summary>
+    public int UnitCalories => Calories / Math.Max(1, Quantity);
+}
 
 /// <summary>
 /// What is written for a new dish or an edited one. Day and calories are required (a missing one is refused, not 0).
 /// The health score comes from the AI only: on an edit without a score the dish keeps its rating.
 /// </summary>
+/// <param name="Calories">Of one piece; the dish counts <paramref name="Quantity"/> times as many (without a quantity: the whole dish).</param>
+/// <param name="Quantity">How many equal pieces, 1 … <see cref="Limits.MaxQuantity"/>; missing = 1.</param>
 public sealed record MealInput(
     [property: System.Text.Json.Serialization.JsonRequired] DateOnly Date,
     string Title,
     [property: System.Text.Json.Serialization.JsonRequired] int Calories,
     int? HealthScore = null,
-    string? HealthReason = null);
+    string? HealthReason = null,
+    int Quantity = 1);
 
 /// <summary>A day: its dishes in the order they were entered, their sum, the mean health score and the weight.</summary>
 /// <param name="AverageScore">Mean of the dishes' scores; null without a scored dish.</param>
@@ -114,7 +123,7 @@ public sealed class MealService(
         var goal = (await settings.GetAsync(ct)).DailyCalorieGoal;
         await using var ctx = await db.CreateDbContextAsync(ct);
         var meals = await ctx.Meals.AsNoTracking().Where(m => m.Date >= first && m.Date <= last)
-            .Select(m => new { m.Date, m.Calories, m.HealthScore }).ToListAsync(ct);
+            .Select(m => new { m.Date, Calories = m.Calories * m.Quantity, m.HealthScore }).ToListAsync(ct);
         var weights = await ctx.Weights.AsNoTracking().Where(w => w.Date >= first && w.Date <= last).ToDictionaryAsync(w => w.Date, w => w.Kg, ct);
         var byDay = meals.GroupBy(m => m.Date).ToDictionary(g => g.Key, g => g.ToList());
         var days = byDay.Keys.Union(weights.Keys).Order().Select(d =>
@@ -139,7 +148,7 @@ public sealed class MealService(
         var until = end;
         await using var ctx = await db.CreateDbContextAsync(ct);
         var calories = await ctx.Meals.AsNoTracking().Where(m => m.Date >= start && m.Date <= until)
-            .GroupBy(m => m.Date).Select(g => new { Date = g.Key, Total = g.Sum(m => m.Calories) }).ToListAsync(ct);
+            .GroupBy(m => m.Date).Select(g => new { Date = g.Key, Total = g.Sum(m => m.Calories * m.Quantity) }).ToListAsync(ct);
         var weights = await ctx.Weights.AsNoTracking().Where(w => w.Date >= start && w.Date <= until).ToListAsync(ct);
         return Enumerable.Range(0, count).Select(i =>
         {
@@ -158,6 +167,10 @@ public sealed class MealService(
         if (input.Title.Trim().Length > Limits.TitleLength) throw new ValidationException($"Der Titel darf höchstens {Limits.TitleLength} Zeichen haben.");
         if (input.Calories is < 0 or > Limits.MaxCalories)
             throw new ValidationException($"Die Kalorien müssen zwischen 0 und {Limits.MaxCalories} liegen.");
+        if (input.Quantity is < 1 or > Limits.MaxQuantity)
+            throw new ValidationException($"Die Anzahl muss zwischen 1 und {Limits.MaxQuantity} liegen.");
+        if ((long)input.Calories * input.Quantity > Limits.MaxCalories)
+            throw new ValidationException($"Insgesamt höchstens {Limits.MaxCalories} kcal.");
         if (input.HealthScore is < 1 or > 5) throw new ValidationException("Die Bewertung muss zwischen 1 und 5 liegen.");
         if (input.HealthReason?.Trim().Length > Limits.ReasonLength) throw new ValidationException("Die Begründung ist zu lang.");
         clock.EnsureValidDay(input.Date);
@@ -169,6 +182,7 @@ public sealed class MealService(
         meal.Date = input.Date;
         meal.Title = input.Title.Trim();
         meal.Calories = input.Calories;
+        meal.Quantity = input.Quantity;
         meal.HealthScore = input.HealthScore;
         meal.HealthReason = input.HealthScore is null || string.IsNullOrWhiteSpace(input.HealthReason) ? null : input.HealthReason.Trim();
     }
@@ -180,5 +194,5 @@ public sealed class MealService(
     }
 
     private MealDto ToDto(Meal m) =>
-        new(m.Id, m.Date, m.Title, m.Calories, m.HealthScore, m.HealthReason, m.Icon, m.Icon is null && icons.WillDraw(m.Title));
+        new(m.Id, m.Date, m.Title, m.Calories * m.Quantity, m.HealthScore, m.HealthReason, m.Icon, m.Icon is null && icons.WillDraw(m.Title), m.Quantity);
 }

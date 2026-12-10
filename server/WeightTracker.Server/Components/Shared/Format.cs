@@ -26,4 +26,7 @@ public static class Format
     };
 
     public static string Number(double value, int decimals = 0) => value.ToString("N" + decimals, German);
+
+    /// <summary>"10× Plätzchen"; a single piece without a count: "Cappuccino".</summary>
+    public static string Pieces(int quantity, string title) => quantity > 1 ? $"{quantity}× {title}" : title;
 }

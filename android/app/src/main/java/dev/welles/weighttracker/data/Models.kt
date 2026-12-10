@@ -65,7 +65,10 @@ data class WeightStats(
     val points: List<WeightPoint> = emptyList(),
 )
 
-/** A dish; [healthScore] 1 (bad) … 5 (optimal), null when entered by hand. */
+/**
+ * A dish; [healthScore] 1 (bad) … 5 (optimal), null when entered by hand. [calories] are those of the whole dish: [quantity]
+ * equal pieces ("10× Plätzchen") of [unitCalories] each.
+ */
 @Serializable
 data class Meal(
     val id: Int,
@@ -78,8 +81,13 @@ data class Meal(
     val icon: String? = null,
     /** No icon yet, and the server's AI is about to draw it: a placeholder breathes. */
     val iconPending: Boolean = false,
-)
+    val quantity: Int = 1,
+) {
+    /** Calories of one piece. */
+    val unitCalories: Int get() = calories / quantity.coerceAtLeast(1)
+}
 
+/** A new or changed dish: [calories] of one piece, [quantity] (1 … [MAX_QUANTITY]) equal pieces. */
 @Serializable
 data class MealInput(
     val date: LocalDate,
@@ -87,7 +95,14 @@ data class MealInput(
     val calories: Int,
     val healthScore: Int? = null,
     val healthReason: String? = null,
+    val quantity: Int = 1,
 )
+
+/** The most pieces of one dish (server Limits.MaxQuantity). */
+const val MAX_QUANTITY = 100
+
+/** The most calories of one dish, all pieces together (server Limits.MaxCalories). */
+const val MAX_CALORIES = 20_000
 
 /** A day: its dishes in entry order, their sum against the goal, the mean score and the weight. */
 @Serializable
@@ -139,7 +154,10 @@ data class EstimateRequest(
     val correction: String? = null,
 )
 
-/** The AI's proposal; [questions] (0–2) would improve it noticeably. */
+/**
+ * The AI's proposal; [questions] (0–2) would improve it noticeably. [calories] are those of the whole dish: [quantity]
+ * equal pieces ("10 Plätzchen") of [unitCalories] each.
+ */
 @Serializable
 data class Estimate(
     val questions: List<String> = emptyList(),
@@ -148,4 +166,8 @@ data class Estimate(
     val healthScore: Int,
     val healthReason: String,
     val basis: String = "",
-)
+    val quantity: Int = 1,
+) {
+    /** Calories of one piece. */
+    val unitCalories: Int get() = calories / quantity.coerceAtLeast(1)
+}

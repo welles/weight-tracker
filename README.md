@@ -1,6 +1,6 @@
 # Weight Tracker
 
-Simpler, minimalistischer Kalorien- und Gewichtstracker für mich allein: Web-App (`https://weight.welles.app`) und native Android-App mit demselben Funktionsumfang. Das Gewicht wird einmal am Tag in ganzen Kilo eingetragen, Gerichte nur mit Titel, Kalorien und einer Gesundheitsbewertung (1–5) – keine Uhrzeit, keine Mahlzeiten, keine Makronährstoffe.
+Simpler, minimalistischer Kalorien- und Gewichtstracker für mich allein: Web-App (`https://weight.welles.app`) und native Android-App mit demselben Funktionsumfang. Das Gewicht wird einmal am Tag in ganzen Kilo eingetragen, Gerichte nur mit Titel, Kalorien, Anzahl (z. B. „10× Plätzchen“, Standard 1) und einer Gesundheitsbewertung (1–5) – keine Uhrzeit, keine Mahlzeiten, keine Makronährstoffe.
 
 | Teil | Technik |
 |---|---|

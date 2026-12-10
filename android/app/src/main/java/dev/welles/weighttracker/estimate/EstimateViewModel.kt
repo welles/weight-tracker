@@ -11,10 +11,13 @@ import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.Estimate
 import dev.welles.weighttracker.data.EstimateImage
 import dev.welles.weighttracker.data.EstimateRequest
+import dev.welles.weighttracker.data.MAX_CALORIES
 import dev.welles.weighttracker.data.MealInput
 import dev.welles.weighttracker.data.QuestionAnswer
 import dev.welles.weighttracker.data.WeightTrackerApi
 import dev.welles.weighttracker.ui.BaseViewModel
+import dev.welles.weighttracker.ui.Format
+import dev.welles.weighttracker.ui.parseQuantity
 import dev.welles.weighttracker.ui.parseWhole
 import java.io.File
 import java.io.IOException
@@ -43,15 +46,18 @@ internal data class SavedProposal(
     val correction: String,
     val title: String,
     val calories: String,
+    /** Missing in a proposal saved by a version without quantities: one piece, as the calories were of the whole dish. */
+    val quantity: String = "1",
 ) {
-    fun restore(ui: EstimateUi) =
-        ui.copy(estimate = estimate, answers = answers, answered = answered, correction = correction, title = title, calories = calories)
+    fun restore(ui: EstimateUi) = ui.copy(
+        estimate = estimate, answers = answers, answered = answered, correction = correction, title = title, calories = calories, quantity = quantity,
+    )
 
     fun encode(): String = Json.encodeToString(serializer(), this)
 
     companion object {
         fun of(ui: EstimateUi): SavedProposal? =
-            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.calories) }
+            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.calories, ui.quantity) }
 
         /** Null for an unreadable one (e.g. from an older version of the app). */
         fun decode(text: String): SavedProposal? = runCatching { Json.decodeFromString(serializer(), text) }.getOrNull()
@@ -73,7 +79,9 @@ data class EstimateUi(
     val answered: List<QuestionAnswer> = emptyList(),
     val correction: String = "",
     val title: String = "",
+    /** Of one piece. */
     val calories: String = "",
+    val quantity: String = "1",
     val saving: Boolean = false,
     /** The saved dish's title: the screen closes (as state, so that it also happens after a rotation meanwhile). */
     val saved: String? = null,
@@ -81,18 +89,21 @@ data class EstimateUi(
 ) {
     val canEstimate get() = !running && !loadingPhotos && (description.isNotBlank() || photos.isNotEmpty())
     val canRefine get() = !running && estimate != null && (answers.any { it.isNotBlank() } || correction.isNotBlank())
-    val canAccept get() = !running && !saving && saved == null && estimate != null && title.isNotBlank() && parseWhole(calories) != null
+    val canAccept get() = !running && !saving && saved == null && estimate != null && title.isNotBlank() &&
+        parseWhole(calories) != null && parseQuantity(quantity) != null
 }
 
 /**
  * The request of a later round, as the web app's EstimateDialog: the answers to the questions (without new questions
- * those of the round before), the correction, and the proposal with the user's title and calories, so that the AI does
- * not overwrite them.
+ * those of the round before), the correction, and the proposal with the user's title, quantity and calories, so that
+ * the AI does not overwrite them.
  */
 fun refineRequest(ui: EstimateUi, images: List<EstimateImage>?): EstimateRequest {
     val estimate = requireNotNull(ui.estimate) { "No proposal to refine" }
     val answers = estimate.questions.mapIndexed { i, q -> QuestionAnswer(q, ui.answers.getOrElse(i) { "" }.trim()) }.ifEmpty { ui.answered }
-    val previous = estimate.copy(title = ui.title.trim().ifBlank { estimate.title }, calories = parseWhole(ui.calories) ?: estimate.calories)
+    val quantity = parseQuantity(ui.quantity) ?: estimate.quantity
+    val unit = (parseWhole(ui.calories) ?: estimate.unitCalories).coerceAtMost(MAX_CALORIES / quantity)
+    val previous = estimate.copy(title = ui.title.trim().ifBlank { estimate.title }, quantity = quantity, calories = unit * quantity)
     return EstimateRequest(ui.description.trim().ifBlank { null }, images, answers.ifEmpty { null }, previous, ui.correction.trim().ifBlank { null })
 }
 
@@ -155,6 +166,7 @@ class EstimateViewModel(
     fun setCorrection(text: String) = _ui.update { it.copy(correction = text.take(MAX_ANSWER)) }
     fun setTitle(text: String) = _ui.update { it.copy(title = text.take(200)) }
     fun setCalories(text: String) = _ui.update { it.copy(calories = text) }
+    fun setQuantity(text: String) = _ui.update { it.copy(quantity = text) }
     fun removePhoto(photo: Photo) {
         _ui.update { s -> s.copy(photos = s.photos.filter { it.file != photo.file }) }
         savePhotos()
@@ -226,7 +238,8 @@ class EstimateViewModel(
                         answered = request.answers.orEmpty(),
                         correction = "",
                         title = estimate.title,
-                        calories = estimate.calories.toString(),
+                        calories = estimate.unitCalories.toString(),
+                        quantity = estimate.quantity.toString(),
                     )
                 }
             } catch (e: ApiException) {
@@ -242,17 +255,18 @@ class EstimateViewModel(
         job?.cancel()
     }
 
-    /** Saves the dish with the (possibly corrected) title and calories and the AI's rating; then [EstimateUi.saved]. */
+    /** Saves the dish with the (possibly corrected) title, quantity and calories and the AI's rating; then [EstimateUi.saved]. */
     fun accept() {
         val s = _ui.value
         val estimate = s.estimate ?: return
         val calories = parseWhole(s.calories) ?: return
+        val quantity = parseQuantity(s.quantity) ?: return
         if (!s.canAccept) return
         val title = s.title.trim()
         write(
             { busy -> _ui.update { it.copy(saving = busy) } },
-            { api.addMeal(MealInput(date, title, calories, estimate.healthScore, estimate.healthReason)) },
-            { _ui.update { it.copy(saved = title) } },
+            { api.addMeal(MealInput(date, title, calories, estimate.healthScore, estimate.healthReason, quantity)) },
+            { _ui.update { it.copy(saved = Format.pieces(quantity, title)) } },
         )
     }
 

@@ -97,6 +97,8 @@ html, body { margin: 0; }
 .wt-meal-score { width: 28px; display: flex; justify-content: center; }
 .wt-actions { display: flex; justify-content: center; gap: 8px; margin: 8px 0 24px; }
 .wt-rating { display: flex; gap: 12px; align-items: flex-start; }
+.wt-amount { display: flex; gap: 12px; }
+.wt-amount .wt-quantity { flex: 0 0 7rem; }
 
 .wt-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .wt-cal-head { text-align: center; font-size: 0.75rem; color: var(--mud-palette-text-secondary); padding: 4px 0; }

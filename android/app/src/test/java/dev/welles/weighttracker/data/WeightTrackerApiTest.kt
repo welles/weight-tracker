@@ -106,7 +106,7 @@ class WeightTrackerApiTest {
         val meal = api.addMeal(MealInput(LocalDate.of(2026, 12, 8), "Apfel", 80))
         assertEquals(5, meal.id)
         val body = server.takeRequest().body!!.utf8()
-        assertEquals("""{"date":"2026-12-08","title":"Apfel","calories":80}""", body)
+        assertEquals("""{"date":"2026-12-08","title":"Apfel","calories":80,"quantity":1}""", body)
     }
 
     @Test

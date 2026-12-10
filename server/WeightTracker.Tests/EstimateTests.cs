@@ -77,6 +77,7 @@ public sealed class EstimateTests : IAsyncLifetime
         new EstimateRequest("Pizza", [null!]),
         new EstimateRequest("Pizza", Answers: [null!]),
         new EstimateRequest("Pizza", Previous: new EstimateDto(["a", "b", "c"], "P", 1, 3, "", "")),
+        new EstimateRequest("Pizza", Previous: new EstimateDto([], "P", 1, 3, "", "", Quantity: 0)),
     };
 
     [Theory]
@@ -129,6 +130,26 @@ public sealed class PromptTests
         Assert.Equal("Brot", e.Title);
         Assert.Equal(20000, e.Calories);
         Assert.Equal(4, e.HealthScore);
+    }
+
+    [Fact]
+    public void Pieces_come_with_the_calories_of_one_and_the_whole_dish()
+    {
+        var e = Prompts.Parse("""{"questions":[],"title":"Plätzchen","quantity":10,"calories":50,"health_score":2,"health_reason":"Zucker","basis":"je 10 g"}""", false);
+        Assert.Equal(("Plätzchen", 10, 50, 500), (e.Title, e.Quantity, e.UnitCalories, e.Calories));
+        // Without a quantity (or a nonsensical one) it is one piece; the whole dish stays within the limit.
+        Assert.Equal(1, Prompts.Parse(Answer, false).Quantity);
+        Assert.Equal(1, Prompts.Parse(Answer.Replace("\"calories\"", "\"quantity\":0,\"calories\""), false).Quantity);
+        var many = Prompts.Parse(Answer.Replace("\"calories\":25000", "\"quantity\":500,\"calories\":300"), false);
+        Assert.Equal((100, 200, 20000), (many.Quantity, many.UnitCalories, many.Calories));
+    }
+
+    [Fact]
+    public void A_previous_proposal_of_several_pieces_names_them()
+    {
+        var text = Prompts.User(new EstimateRequest("Plätzchen", Correction: "es waren 12",
+            Previous: new EstimateDto([], "Plätzchen", 500, 2, "Zucker", "je 10 g", Quantity: 10)), final: true);
+        Assert.Contains("Plätzchen, 10 Stück zu je 50 kcal", text);
     }
 
     [Fact]

@@ -19,6 +19,13 @@ public static class Prompts
           übliche Portion für einen Erwachsenen an.
         - Denke an versteckte Kalorien: Öl und Butter beim Braten, Soßen, Dressings, Zucker in Getränken.
 
+        Anzahl: Besteht das Gegessene aus mehreren gleichen, einzeln gezählten Stücken oder Portionen (z. B.
+        „10 Plätzchen“, „2 Brötchen“, „3 Bier“), gib ihre Anzahl in „quantity“ und die Kalorien eines Stücks in
+        „calories“ an; der Titel beschreibt dann ein Stück, ohne die Anzahl (z. B. „Plätzchen“, nicht „10 Plätzchen“).
+        Sonst ist „quantity“ 1 und „calories“ gilt für die ganze Portion – so auch bei einem einzelnen Gericht oder
+        Getränk („Cappuccino“) und bei Mengen, die keine Stückzahl sind („200 g Nudeln“, „halbe Tafel Schokolade“).
+        Verschiedene Dinge zusammen (z. B. „Brötchen mit Kaffee“) sind ein Gericht mit „quantity“ 1.
+
         Rückfragen: Stelle höchstens zwei kurze, gezielte Fragen und nur dann, wenn die Antwort die Schätzung deutlich
         verbessern würde (z. B. Portionsgröße, Zubereitungsart, ob mit Soße). Frage nichts, was sich aus Beschreibung,
         Fotos oder einer Suche klären lässt. Gib auch zusammen mit Fragen immer schon deine beste Schätzung ab.
@@ -43,12 +50,13 @@ public static class Prompts
     {
         ["type"] = JsonSerializer.SerializeToElement("object"),
         ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
-        ["required"] = JsonSerializer.SerializeToElement(new[] { "questions", "title", "calories", "health_score", "health_reason", "basis" }),
+        ["required"] = JsonSerializer.SerializeToElement(new[] { "questions", "title", "quantity", "calories", "health_score", "health_reason", "basis" }),
         ["properties"] = JsonSerializer.SerializeToElement(new Dictionary<string, object>
         {
             ["questions"] = new { type = "array", items = new { type = "string" }, description = "0 bis 2 Rückfragen; leer, wenn keine nötig ist." },
             ["title"] = new { type = "string" },
-            ["calories"] = new { type = "integer", description = "Kilokalorien der ganzen gegessenen Portion." },
+            ["quantity"] = new { type = "integer", description = "Anzahl gleicher, einzeln gezählter Stücke; sonst 1." },
+            ["calories"] = new { type = "integer", description = "Kilokalorien eines Stücks; bei quantity 1 der ganzen gegessenen Portion." },
             ["health_score"] = new { type = "integer", @enum = new[] { 1, 2, 3, 4, 5 } },
             ["health_reason"] = new { type = "string" },
             ["basis"] = new { type = "string" },
@@ -65,8 +73,9 @@ public static class Prompts
         if (request.Previous is { } p)
         {
             text.AppendLine();
-            text.AppendLine($"Deine bisherige Schätzung: {p.Title}, {p.Calories} kcal, Gesundheit {p.HealthScore}/5. Grundlage: {p.Basis}");
-            text.AppendLine("Titel und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
+            var amount = p.Quantity > 1 ? $"{p.Quantity} Stück zu je {p.UnitCalories} kcal" : $"{p.Calories} kcal";
+            text.AppendLine($"Deine bisherige Schätzung: {p.Title}, {amount}, Gesundheit {p.HealthScore}/5. Grundlage: {p.Basis}");
+            text.AppendLine("Titel, Anzahl und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
                             "solange meine Antworten oder meine Korrektur nichts anderes ergeben.");
         }
         if (request.Answers is { Count: > 0 } answers)
@@ -90,7 +99,7 @@ public static class Prompts
     }
 
     private sealed record Answer(
-        List<string>? Questions, string? Title, int? Calories, int? Health_Score, string? Health_Reason, string? Basis);
+        List<string>? Questions, string? Title, int? Quantity, int? Calories, int? Health_Score, string? Health_Reason, string? Basis);
 
     /// <exception cref="EstimateException">No usable answer.</exception>
     public static EstimateDto Parse(string? json, bool final)
@@ -119,13 +128,17 @@ public static class Prompts
 
         var questions = final ? [] : (a.Questions ?? []).Where(q => !string.IsNullOrWhiteSpace(q)).Select(q => Clip(q.Trim(), 300))
             .Take(EstimateValidation.MaxQuestions).ToList();
+        // Calories are those of one piece; the dish gets them times the quantity, within the limit of a dish.
+        var quantity = Math.Clamp(a.Quantity ?? 1, 1, Data.Limits.MaxQuantity);
+        var unit = Math.Clamp(calories, 0, Data.Limits.MaxCalories / quantity);
         return new EstimateDto(
             questions,
             Clip(title.Trim(), Data.Limits.TitleLength),
-            Math.Clamp(calories, 0, Data.Limits.MaxCalories),
+            unit * quantity,
             Math.Clamp(score, 1, 5),
             Clip(a.Health_Reason?.Trim() ?? "", Data.Limits.ReasonLength),
-            Clip(a.Basis?.Trim() ?? "", 2000));
+            Clip(a.Basis?.Trim() ?? "", 2000),
+            quantity);
     }
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];

@@ -27,6 +27,12 @@ class FormatTest {
     }
 
     @Test
+    fun countsPiecesOnlyWhenThereAreSeveral() {
+        assertEquals("10× Plätzchen", Format.pieces(10, "Plätzchen"))
+        assertEquals("Cappuccino", Format.pieces(1, "Cappuccino"))
+    }
+
+    @Test
     fun formatsNumbersInGerman() {
         assertEquals("1.234", Format.number(1234))
         assertEquals("80", Format.number(80))
