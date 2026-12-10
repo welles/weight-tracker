@@ -22,15 +22,13 @@ public sealed record EstimateRequest(
 
 /// <summary>The AI's proposal for a dish; with up to two questions whose answers would improve it noticeably.</summary>
 /// <param name="HealthScore">1 (unhealthy) … 5 (optimal).</param>
-/// <param name="Calories">The whole dish, all pieces together: <see cref="Quantity"/> × <see cref="UnitCalories"/>.</param>
+/// <param name="Calories">The whole dish, all of <see cref="Quantity"/> together.</param>
 /// <param name="Basis">What the estimate rests on: portion, assumptions, sources.</param>
-/// <param name="Quantity">How many equal pieces ("10 Plätzchen"); 1 for a dish that is not counted.</param>
+/// <param name="Quantity">How much was eaten in <see cref="Unit"/> ("10" Plätzchen, "0,5" l Mezzo Mix); 1 for a dish that is not measured.</param>
+/// <param name="Unit">Free text ("l", "g", "Packung"); null = pieces.</param>
 public sealed record EstimateDto(
-    IReadOnlyList<string> Questions, string Title, int Calories, int HealthScore, string HealthReason, string Basis, int Quantity = 1)
-{
-    /// <summary>Calories of one piece.</summary>
-    public int UnitCalories => Calories / Math.Max(1, Quantity);
-}
+    IReadOnlyList<string> Questions, string Title, int Calories, int HealthScore, string HealthReason, string Basis,
+    double Quantity = 1, string? Unit = null);
 
 /// <summary>The estimate failed; the message is meant for the user.</summary>
 /// <param name="StatusCode">

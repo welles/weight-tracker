@@ -56,7 +56,7 @@
             </div>
             <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
                           Immediate="true" Class="mb-3" />
-            <AmountFields @bind-Quantity="_quantity" @bind-Calories="_calories" />
+            <AmountFields @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" />
             @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
             {
                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">@_estimate.Basis</MudText>
@@ -129,9 +129,10 @@
     private List<QuestionAnswer> _answered = [];
     private string? _correction;
     private string? _title;
-    /// <summary>Of one piece.</summary>
+    /// <summary>Of the whole dish.</summary>
     private int? _calories;
-    private int? _quantity;
+    private double? _quantity;
+    private string? _unit;
 
     private async Task AddPhotosAsync(IReadOnlyList<IBrowserFile>? files)
     {
@@ -230,12 +231,13 @@
         // A later correction keeps the answers of the round before (there are no new questions after it).
         if (answers.Count == 0) answers = _answered;
         // The proposal as the user edited it, so a corrected title, quantity or calorie count is not overwritten.
-        var quantity = _quantity is >= 1 and <= WeightTracker.Server.Data.Limits.MaxQuantity ? _quantity.Value : _estimate.Quantity;
+        var measured = _quantity is > 0 and <= WeightTracker.Server.Data.Limits.MaxQuantity;
         var previous = _estimate with
         {
             Title = string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title.Trim(),
-            Quantity = quantity,
-            Calories = Math.Clamp(_calories ?? _estimate.UnitCalories, 0, WeightTracker.Server.Data.Limits.MaxCalories / quantity) * quantity,
+            Quantity = measured ? _quantity!.Value : _estimate.Quantity,
+            Unit = measured ? (string.IsNullOrWhiteSpace(_unit) ? null : _unit.Trim()) : _estimate.Unit,
+            Calories = _calories is >= 0 and <= WeightTracker.Server.Data.Limits.MaxCalories ? _calories.Value : _estimate.Calories,
         };
         return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction));
     }
@@ -255,8 +257,9 @@
             _answers = new string[estimate.Questions.Count];
             _correction = null;
             _title = estimate.Title;
-            _calories = estimate.UnitCalories;
+            _calories = estimate.Calories;
             _quantity = estimate.Quantity;
+            _unit = estimate.Unit;
         }
         catch (Exception e) when (e is ValidationException or EstimateException)
         {
@@ -284,8 +287,8 @@
         _saving = true;
         try
         {
-            await Meals.AddAsync(new MealInput(Date, _title ?? "", calories, _estimate.HealthScore, _estimate.HealthReason, quantity));
-            Snackbar.Add($"„{Format.Pieces(quantity, _title?.Trim() ?? "")}“ eingetragen", Severity.Success);
+            await Meals.AddAsync(new MealInput(Date, _title ?? "", calories, _estimate.HealthScore, _estimate.HealthReason, quantity, _unit));
+            Snackbar.Add($"„{Amount.Label(quantity, _unit, _title?.Trim() ?? "")}“ eingetragen", Severity.Success);
             Dialog.Close(DialogResult.Ok(true));
         }
         catch (ValidationException e)

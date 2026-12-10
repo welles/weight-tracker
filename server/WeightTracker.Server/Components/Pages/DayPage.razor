@@ -77,7 +77,7 @@
                     {
                         <span class="wt-meal-icon @(meal.IconPending ? "wt-meal-icon-pending" : "")" title="@(meal.IconPending ? "Icon wird gezeichnet" : null)"></span>
                     }
-                    <span class="wt-meal-title">@Format.Pieces(meal.Quantity, meal.Title)</span>
+                    <span class="wt-meal-title">@Amount.Label(meal.Quantity, meal.Unit, meal.Title)</span>
                     <span class="wt-list-value">@Format.Number(meal.Calories) kcal</span>
                     <span class="wt-meal-score"><HealthSmiley Score="meal.HealthScore" /></span>
                 </button>

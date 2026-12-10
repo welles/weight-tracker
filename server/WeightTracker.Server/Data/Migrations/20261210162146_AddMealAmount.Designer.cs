@@ -11,8 +11,8 @@ using WeightTracker.Server.Data;
 namespace WeightTracker.Server.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261210155309_AddMealQuantity")]
-    partial class AddMealQuantity
+    [Migration("20261210162146_AddMealAmount")]
+    partial class AddMealAmount
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -42,12 +42,16 @@ namespace WeightTracker.Server.Data.Migrations
                     b.Property<string>("Icon")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("Quantity")
-                        .HasColumnType("INTEGER");
+                    b.Property<double>("Quantity")
+                        .HasColumnType("REAL");
 
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");

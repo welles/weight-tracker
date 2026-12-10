@@ -86,50 +86,50 @@ public sealed class MealTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_dish_of_several_pieces_counts_all_of_them()
+    public async Task A_dish_has_an_amount_with_a_free_unit()
     {
-        var cookies = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Plätzchen", 50, 3, "Zucker", Quantity: 10)))
-            .ReadAsync<MealDto>();
+        var cookies = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Plätzchen", 500, 3, "Zucker", 10))).ReadAsync<MealDto>();
         Assert.Equal(new MealDto(cookies.Id, Today, "Plätzchen", 500, 3, "Zucker", Quantity: 10), cookies);
-        Assert.Equal(50, cookies.UnitCalories);
+        var drink = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Mezzo Mix", 210, Quantity: 0.5, Unit: " l "))).ReadAsync<MealDto>();
+        Assert.Equal((0.5, "l", 210), (drink.Quantity, drink.Unit, drink.Calories));
         var cappuccino = await AddAsync(Today, "Cappuccino", 85, 3, "Milch");
-        Assert.Equal((1, 85, 85), (cappuccino.Quantity, cappuccino.UnitCalories, cappuccino.Calories));
+        Assert.Equal((1.0, null as string), (cappuccino.Quantity, cappuccino.Unit));
 
-        // A second one: only the quantity goes up.
-        var two = await (await _http.PutAsJsonAsync($"/api/v1/meals/{cappuccino.Id}", new MealInput(Today, "Cappuccino", 85, Quantity: 2)))
+        // A second one: the amount and the calories of the whole dish.
+        var two = await (await _http.PutAsJsonAsync($"/api/v1/meals/{cappuccino.Id}", new MealInput(Today, "Cappuccino", 170, Quantity: 2, Unit: "")))
             .ReadAsync<MealDto>();
         Assert.Equal(new MealDto(cappuccino.Id, Today, "Cappuccino", 170, 3, "Milch", Quantity: 2), two);
+        // Kept to three decimals.
+        var third = await (await _http.PutAsJsonAsync($"/api/v1/meals/{drink.Id}", new MealInput(Today, "Mezzo Mix", 53, Quantity: 0.12549, Unit: "l")))
+            .ReadAsync<MealDto>();
+        Assert.Equal(0.125, third.Quantity);
 
-        Assert.Equal(670, (await DayAsync(Today)).TotalCalories);
-        var calendar = await (await _http.GetAsync($"/api/v1/calendar/{Today.Year}/{Today.Month}")).ReadAsync<CalendarDto>();
-        Assert.Equal(670, calendar.Days.Single(d => d.Date == Today).TotalCalories);
-        var week = await (await _http.GetAsync($"/api/v1/weeks?count=1&to={D(Today)}")).ReadAsync<List<WeekDto>>();
-        Assert.Equal(670, week.Single().AverageCalories);
+        Assert.Equal(723, (await DayAsync(Today)).TotalCalories);
     }
 
     [Fact]
-    public async Task A_client_without_quantities_writes_whole_dishes()
+    public async Task A_client_without_amounts_keeps_them()
     {
-        // An app from before quantities sends no quantity: its calories are the whole dish, one piece.
-        var response = await _http.PostAsJsonAsync("/api/v1/meals", new { date = D(Today), title = "Kekse", calories = 300 });
-        var meal = await response.ReadAsync<MealDto>();
-        Assert.Equal((1, 300), (meal.Quantity, meal.Calories));
+        // An app from before amounts sends none: a new dish is one piece, an edited one keeps its amount and unit.
+        var meal = await (await _http.PostAsJsonAsync("/api/v1/meals", new { date = D(Today), title = "Kekse", calories = 300 })).ReadAsync<MealDto>();
+        Assert.Equal((1.0, null as string), (meal.Quantity, meal.Unit));
 
-        // Its edit of a dish of several pieces sends the total it showed: the dish keeps its calories, as one piece.
-        var cookies = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Plätzchen", 50, Quantity: 10))).ReadAsync<MealDto>();
-        var edited = await (await _http.PutAsJsonAsync($"/api/v1/meals/{cookies.Id}", new { date = D(Today), title = "Plätzchen", calories = cookies.Calories }))
+        var drink = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Mezzo Mix", 210, Quantity: 0.5, Unit: "l"))).ReadAsync<MealDto>();
+        var edited = await (await _http.PutAsJsonAsync($"/api/v1/meals/{drink.Id}", new { date = D(Today), title = "Mezzo Mix", calories = 220 }))
             .ReadAsync<MealDto>();
-        Assert.Equal((1, 500), (edited.Quantity, edited.Calories));
+        Assert.Equal((0.5, "l", 220), (edited.Quantity, edited.Unit, edited.Calories));
     }
 
     [Theory]
-    [InlineData(0, 50)]
-    [InlineData(-1, 50)]
-    [InlineData(101, 1)]
-    [InlineData(10, 2001)]
-    public async Task Invalid_quantities_are_refused(int quantity, int calories) =>
+    [InlineData(0, null)]
+    [InlineData(-1, null)]
+    [InlineData(0.0004, null)]
+    [InlineData(10001, null)]
+    [InlineData(1, "abcdefghijklmnopqrstu")]
+    [InlineData(1, "l\u0000")]
+    public async Task Invalid_amounts_are_refused(double quantity, string? unit) =>
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await _http.PostAsJsonAsync("/api/v1/meals", new { date = D(Today), title = "Plätzchen", calories, quantity })).StatusCode);
+            (await _http.PostAsJsonAsync("/api/v1/meals", new { date = D(Today), title = "Plätzchen", calories = 100, quantity, unit })).StatusCode);
 
     [Fact]
     public async Task A_reason_without_a_score_is_dropped()

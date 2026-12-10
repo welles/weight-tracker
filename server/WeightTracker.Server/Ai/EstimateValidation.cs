@@ -29,7 +29,8 @@ public static class EstimateValidation
             throw new ValidationException("Die Antworten sind zu lang.");
         if (request.Correction?.Length > MaxAnswerLength) throw new ValidationException("Die Korrektur ist zu lang.");
         if (request.Previous is { } p && (p.Title?.Length > 500 || p.Basis?.Length > 4000 || p.HealthReason?.Length > 4000
-                                          || p.Quantity is < 1 or > Data.Limits.MaxQuantity
+                                          || double.IsNaN(p.Quantity) || p.Quantity <= 0 || p.Quantity > Data.Limits.MaxQuantity
+                                          || p.Unit?.Length > Data.Limits.UnitLength
                                           || p.Questions?.Count > MaxQuestions || p.Questions?.Any(q => q?.Length > MaxAnswerLength) == true))
             throw new ValidationException("Ungültiger vorheriger Vorschlag.");
 

@@ -1,28 +1,69 @@
-@* Quantity and calories of a dish: several equal pieces ("10× Plätzchen") are entered with the calories of one piece. *@
+@* How much of a dish: amount, a free unit ("l", "g", "Packung"; empty = pieces) and the calories of the whole of it.
+   Changing the amount scales the calories (0,5 l → 1 l: 210 → 420 kcal); changing the calories changes the rate. *@
 
 <div class="wt-amount">
     @* No Max: the field would silently clamp a typo; the service refuses it with a message instead. *@
-    <MudNumericField T="int?" Value="Quantity" ValueChanged="QuantityChanged" Label="Anzahl" Min="1" Adornment="Adornment.End" AdornmentText="×"
+    <MudNumericField T="double?" Value="Quantity" ValueChanged="OnQuantityAsync" Label="Menge" Min="0" Culture="Format.German" Format="0.###"
                      Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-quantity" />
-    <MudNumericField T="int?" Value="Calories" ValueChanged="CaloriesChanged" Label="@(Quantity > 1 ? "Kalorien je Stück" : "Kalorien")"
-                     Adornment="Adornment.End" AdornmentText="kcal" Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" />
+    <MudTextField T="string" Value="Unit" ValueChanged="UnitChanged" Label="Einheit" Placeholder="Stück" MaxLength="WeightTracker.Server.Data.Limits.UnitLength"
+                  Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-unit" />
 </div>
-@if (Quantity > 1 && Calories is { } calories)
+<MudNumericField T="int?" Value="Calories" ValueChanged="OnCaloriesAsync" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
+                 Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="mt-3" />
+@if (Rate() is { } rate)
 {
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
-        Insgesamt @Format.Number((long)calories * Quantity.Value) kcal
+        @Format.Number(rate, rate < 10 ? 1 : 0) kcal je @(string.IsNullOrWhiteSpace(Unit) ? "Stück" : Unit.Trim())
     </MudText>
 }
 
 @code {
-    [Parameter] public int? Quantity { get; set; }
+    [Parameter] public double? Quantity { get; set; }
 
-    [Parameter] public EventCallback<int?> QuantityChanged { get; set; }
+    [Parameter] public EventCallback<double?> QuantityChanged { get; set; }
 
-    /// <summary>Of one piece.</summary>
+    [Parameter] public string? Unit { get; set; }
+
+    [Parameter] public EventCallback<string?> UnitChanged { get; set; }
+
+    /// <summary>Of the whole dish.</summary>
     [Parameter] public int? Calories { get; set; }
 
     [Parameter] public EventCallback<int?> CaloriesChanged { get; set; }
 
     [Parameter] public EventCallback<KeyboardEventArgs> OnKeyUp { get; set; }
+
+    // Calories per unit: kept while the amount is typed ("0" on the way to "0,5" must not lose it).
+    private double? _rate;
+    private (double?, int?) _seen;
+
+    protected override void OnParametersSet()
+    {
+        // A new dish or proposal from outside: its own rate.
+        if (_seen != (Quantity, Calories)) _rate = Quantity > 0 && Calories is { } c ? c / Quantity.Value : null;
+        _seen = (Quantity, Calories);
+    }
+
+    private async Task OnQuantityAsync(double? quantity)
+    {
+        Quantity = quantity;
+        if (quantity > 0 && _rate is { } rate)
+        {
+            Calories = (int)Math.Round(Math.Min(rate * quantity.Value, int.MaxValue));
+            await CaloriesChanged.InvokeAsync(Calories);
+        }
+        _seen = (Quantity, Calories);
+        await QuantityChanged.InvokeAsync(quantity);
+    }
+
+    private async Task OnCaloriesAsync(int? calories)
+    {
+        Calories = calories;
+        if (Quantity > 0 && calories is { } c) _rate = c / Quantity.Value;
+        _seen = (Quantity, Calories);
+        await CaloriesChanged.InvokeAsync(calories);
+    }
+
+    /// <summary>Calories per unit, when it says more than the total (not for a single piece).</summary>
+    private double? Rate() => Quantity > 0 && Calories is { } c && (Quantity != 1 || !string.IsNullOrWhiteSpace(Unit)) ? c / Quantity.Value : null;
 }
