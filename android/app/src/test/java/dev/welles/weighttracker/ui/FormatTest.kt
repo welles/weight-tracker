@@ -37,6 +37,14 @@ class FormatTest {
     }
 
     @Test
+    fun namesTheUnitOfTheRateOnlyWhereItReadsRight() {
+        assertEquals("85 kcal je Stück", Format.perUnit(85.0, null))
+        assertEquals("420 kcal je l", Format.perUnit(420.0, " l "))
+        assertEquals("3,5 kcal je g", Format.perUnit(3.5, "g"))
+        assertEquals("105 kcal je Einheit", Format.perUnit(105.0, "Scheiben"))
+    }
+
+    @Test
     fun formatsNumbersInGerman() {
         assertEquals("1.234", Format.number(1234))
         assertEquals("80", Format.number(80))

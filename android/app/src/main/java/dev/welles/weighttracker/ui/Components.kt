@@ -237,9 +237,8 @@ fun AmountFields(value: AmountInput, onChange: (AmountInput) -> Unit) {
         val kcal = value.kcal
         // Calories per unit, where they say more than the total.
         if (amount != null && kcal != null && (amount != 1.0 || value.unitOrNull != null)) {
-            val rate = kcal / amount
             Text(
-                "${if (rate < 10) Format.decimal(rate) else Format.number(rate.roundToInt())} kcal je ${value.unitOrNull ?: "Stück"}",
+                Format.perUnit(kcal / amount, value.unitOrNull),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
