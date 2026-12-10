@@ -107,6 +107,21 @@ public sealed class MealTests : IAsyncLifetime
         Assert.Equal(670, week.Single().AverageCalories);
     }
 
+    [Fact]
+    public async Task A_client_without_quantities_writes_whole_dishes()
+    {
+        // An app from before quantities sends no quantity: its calories are the whole dish, one piece.
+        var response = await _http.PostAsJsonAsync("/api/v1/meals", new { date = D(Today), title = "Kekse", calories = 300 });
+        var meal = await response.ReadAsync<MealDto>();
+        Assert.Equal((1, 300), (meal.Quantity, meal.Calories));
+
+        // Its edit of a dish of several pieces sends the total it showed: the dish keeps its calories, as one piece.
+        var cookies = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Plätzchen", 50, Quantity: 10))).ReadAsync<MealDto>();
+        var edited = await (await _http.PutAsJsonAsync($"/api/v1/meals/{cookies.Id}", new { date = D(Today), title = "Plätzchen", calories = cookies.Calories }))
+            .ReadAsync<MealDto>();
+        Assert.Equal((1, 500), (edited.Quantity, edited.Calories));
+    }
+
     [Theory]
     [InlineData(0, 50)]
     [InlineData(-1, 50)]
