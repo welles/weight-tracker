@@ -31,7 +31,7 @@ data class AmountInput(val quantity: String = "1", val unit: String = "", val ca
         val typed = cleanAmount(text)
         val q = parseAmount(typed)?.takeIf { it > 0 && it <= MAX_QUANTITY }
         // Without a rate the calories were typed without an amount: they stay as typed, however the amount is typed.
-        return if (q != null && rate != null) copy(quantity = typed, calories = (rate * q).roundToInt().toString()) else copy(quantity = typed)
+        return if (q != null && rate != null) copy(quantity = typed, calories = (rate * q).coerceAtMost(MAX_KCAL_TYPED).roundToInt().toString()) else copy(quantity = typed)
     }
 
     fun withCalories(text: String): AmountInput {
@@ -92,3 +92,6 @@ val AmountSaver: Saver<AmountInput, String> = Saver(
     save = { Json.encodeToString(AmountInput.serializer(), it) },
     restore = { runCatching { Json.decodeFromString(AmountInput.serializer(), it) }.getOrNull() },
 )
+
+/** The most the calories field holds (6 digits): a scaled value stays readable, and the server explains its limit. */
+private const val MAX_KCAL_TYPED = 999_999.0
