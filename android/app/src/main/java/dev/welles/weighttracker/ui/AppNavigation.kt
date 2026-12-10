@@ -52,7 +52,13 @@ import dev.welles.weighttracker.setup.SetupScreen
 import dev.welles.weighttracker.weight.WeightScreen
 import dev.welles.weighttracker.weight.WeightViewModel
 import java.time.LocalDate
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long a tapped meal reminder waits for the server to say whether the AI estimate is there. */
+private val META_WAIT = 3.seconds
 
 private object Routes {
     const val DAY = "day"
@@ -107,6 +113,19 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
             container.openToday.value = false
             dayVm.show(LocalDate.now())
             nav.selectTab(Routes.DAY)
+        }
+    }
+
+    // The meal reminder was tapped: enter a dish for today, the way the "Gericht eintragen" button does.
+    val addMeal by container.addMeal.collectAsStateWithLifecycle()
+    LaunchedEffect(addMeal) {
+        if (addMeal) {
+            container.addMeal.value = false
+            dayVm.show(LocalDate.now())
+            nav.selectTab(Routes.DAY)
+            // Right after a cold start the server may not have said yet whether the AI is there.
+            val meta = container.meta.value ?: withTimeoutOrNull(META_WAIT) { container.meta.first { it != null } }
+            if (meta?.ai == true) nav.navigate("estimate/${LocalDate.now()}") else dayVm.addMealToday()
         }
     }
 

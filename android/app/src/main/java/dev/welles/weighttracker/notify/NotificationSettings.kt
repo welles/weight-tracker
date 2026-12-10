@@ -20,6 +20,9 @@ data class NotificationPrefs(
     val reminder: Boolean = false,
     val reminderTime: LocalTime = DEFAULT_REMINDER_TIME,
     val calories: Boolean = false,
+    val meals: Boolean = false,
+    /** Sorted, each once; may be empty. */
+    val mealTimes: List<LocalTime> = DEFAULT_MEAL_TIMES,
 )
 
 /** The last calories shown, kept for when the server cannot be reached (e.g. to show them again after a reboot). */
@@ -33,6 +36,8 @@ class NotificationSettings(private val context: Context) {
     private val lastTotal = intPreferencesKey("calories_total")
     private val lastGoal = intPreferencesKey("calories_goal")
     private val handled = stringPreferencesKey("reminder_handled")
+    private val meals = booleanPreferencesKey("meals")
+    private val mealTimes = stringPreferencesKey("meal_times")
 
     val prefs: Flow<NotificationPrefs> = context.notificationStore.data.map { it.toPrefs() }
 
@@ -42,7 +47,18 @@ class NotificationSettings(private val context: Context) {
         reminder = this[reminder] ?: false,
         reminderTime = this[reminderMinute]?.let { LocalTime.of(it / 60, it % 60) } ?: DEFAULT_REMINDER_TIME,
         calories = this[calories] ?: false,
+        meals = this[meals] ?: false,
+        // Not set yet: the defaults; set to "" the list was emptied on purpose.
+        mealTimes = this[mealTimes]?.let(::parseMealTimes) ?: DEFAULT_MEAL_TIMES,
     )
+
+    suspend fun setMeals(enabled: Boolean) {
+        context.notificationStore.edit { it[meals] = enabled }
+    }
+
+    suspend fun setMealTimes(times: List<LocalTime>) {
+        context.notificationStore.edit { it[mealTimes] = mealTimesText(times) }
+    }
 
     suspend fun setReminder(enabled: Boolean) {
         context.notificationStore.edit { it[reminder] = enabled }

@@ -110,4 +110,29 @@ class NotificationLogicTest {
         assertEquals(range, parseWeightInput("401"))
         assertEquals(range, parseWeightInput("0"))
     }
+
+    @Test
+    fun nextMealTimeIsTheEarliestOfAllTimes() {
+        val times = DEFAULT_MEAL_TIMES
+        assertEquals(LocalDateTime.parse("2026-12-08T08:00"), nextOccurrence(at("2026-12-08T06:00"), times, berlin)?.toLocalDateTime())
+        assertEquals(LocalDateTime.parse("2026-12-08T13:00"), nextOccurrence(at("2026-12-08T08:00"), times, berlin)?.toLocalDateTime())
+        assertEquals(LocalDateTime.parse("2026-12-08T20:00"), nextOccurrence(at("2026-12-08T13:30"), times, berlin)?.toLocalDateTime())
+        assertEquals(LocalDateTime.parse("2026-12-09T08:00"), nextOccurrence(at("2026-12-08T20:00"), times, berlin)?.toLocalDateTime())
+        assertEquals(null, nextOccurrence(at("2026-12-08T06:00"), emptyList(), berlin))
+    }
+
+    @Test
+    fun mealTimesRoundTripSortedAndOnce() {
+        val times = listOf(LocalTime.of(20, 0), LocalTime.of(8, 0), LocalTime.of(13, 15), LocalTime.of(8, 0, 30))
+        assertEquals("480,795,1200", mealTimesText(times))
+        assertEquals(listOf(LocalTime.of(8, 0), LocalTime.of(13, 15), LocalTime.of(20, 0)), parseMealTimes("480,795,1200"))
+        assertEquals(DEFAULT_MEAL_TIMES, parseMealTimes(mealTimesText(DEFAULT_MEAL_TIMES)))
+    }
+
+    @Test
+    fun anEmptyMealTimeListStaysEmpty() {
+        assertEquals("", mealTimesText(emptyList()))
+        assertEquals(emptyList<LocalTime>(), parseMealTimes(""))
+        assertEquals(listOf(LocalTime.of(0, 0)), parseMealTimes("x,0,1440,-5"))
+    }
 }

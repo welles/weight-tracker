@@ -72,6 +72,12 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
     var openMealDate by rememberSaveable { mutableStateOf<String?>(null) }
     Messages(vm)
     LaunchedEffect(vm) { vm.mealDone.collect { openMeal = null } }
+    LaunchedEffect(vm) {
+        vm.addMeal.collect {
+            openMealDate = it.toString()
+            openMeal = 0
+        }
+    }
     LifecycleResumeEffect(vm) {
         vm.refresh()
         onPauseOrDispose {}

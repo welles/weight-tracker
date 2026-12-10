@@ -38,9 +38,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The morning weight reminder (with entry right in the notification) and the persistent "calories today"
- * notification: their settings, alarms and the notifications themselves. Purely online like the app: what the server
- * does not confirm is not shown as done.
+ * The morning weight reminder (with entry right in the notification), the reminders to enter the dishes and the
+ * persistent "calories today" notification: their settings, alarms and the notifications themselves. Purely online
+ * like the app: what the server does not confirm is not shown as done.
  */
 class Notifications(private val context: Context, private val container: AppContainer) {
     private val settings = NotificationSettings(context)
@@ -56,6 +56,9 @@ class Notifications(private val context: Context, private val container: AppCont
             listOf(
                 NotificationChannel(CHANNEL_REMINDER, "Morgendliche Erinnerung", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Erinnert morgens ans Wiegen, solange für heute noch kein Gewicht eingetragen ist."
+                },
+                NotificationChannel(CHANNEL_MEALS, "Erinnerung an Gerichte", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Erinnert zu den eingestellten Uhrzeiten daran, die Gerichte einzutragen."
                 },
                 NotificationChannel(CHANNEL_CALORIES, "Kalorien heute", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Zeigt dauerhaft die Kalorien des Tages und wie viel noch zum Ziel bleibt."
@@ -98,6 +101,16 @@ class Notifications(private val context: Context, private val container: AppCont
         applyCalories(settings.current())
     }
 
+    suspend fun setMeals(enabled: Boolean) {
+        settings.setMeals(enabled)
+        applyMeals(settings.current())
+    }
+
+    suspend fun setMealTimes(times: List<LocalTime>) {
+        settings.setMealTimes(times)
+        applyMeals(settings.current())
+    }
+
     /**
      * Sets up alarms, work and the persistent notification again: after a reboot, a time change, an update or when the
      * app starts. A reminder missed meanwhile (phone off, app force-stopped) comes now, if still the same morning.
@@ -110,7 +123,19 @@ class Notifications(private val context: Context, private val container: AppCont
         if (prefs.reminder && missedReminder(ZonedDateTime.now(), prefs.reminderTime, settings.reminderHandled())) {
             launch { remindIfMissing(LocalDate.now()) }
         }
+        applyMeals(prefs)
         applyCalories(prefs)
+    }
+
+    /** One alarm for the next of the meal times; it sets the one after when it goes off. */
+    private fun applyMeals(prefs: NotificationPrefs) {
+        val next = if (prefs.meals) nextOccurrence(Instant.now(), prefs.mealTimes, ZoneId.systemDefault()) else null
+        if (next != null) {
+            schedule(Alarm.Meal, next.toInstant())
+        } else {
+            cancel(Alarm.Meal)
+            if (!prefs.meals) manager.cancel(ID_MEAL)
+        }
     }
 
     private fun applyReminder(prefs: NotificationPrefs) {
@@ -142,7 +167,12 @@ class Notifications(private val context: Context, private val container: AppCont
     /** What the app wrote: dishes and the goal change the calories, a weight of today makes the reminder moot. */
     suspend fun onChange(change: Change) {
         when (change) {
-            Change.Meals, Change.Settings -> refreshCalories()
+            Change.Meals -> {
+                // A dish was entered: the meal reminder has done its job.
+                manager.cancel(ID_MEAL)
+                refreshCalories()
+            }
+            Change.Settings -> refreshCalories()
             Change.Weights -> if (reminderShown()) {
                 val date = LocalDate.now()
                 val entered = try {
@@ -166,6 +196,7 @@ class Notifications(private val context: Context, private val container: AppCont
             settings.saveCalories(null)
         }
         manager.cancel(ID_REMINDER)
+        manager.cancel(ID_MEAL)
     }
 
     /**
@@ -218,6 +249,11 @@ class Notifications(private val context: Context, private val container: AppCont
             Alarm.Reminder -> if (prefs.reminder) {
                 schedule(alarm, nextOccurrence(after, prefs.reminderTime, ZoneId.systemDefault()).toInstant())
                 remindIfMissing(LocalDate.ofInstant(target, ZoneId.systemDefault()))
+            }
+            Alarm.Meal -> if (prefs.meals) {
+                nextOccurrence(after, prefs.mealTimes, ZoneId.systemDefault())?.let { schedule(alarm, it.toInstant()) }
+                // One delivered much later (phone off) would remind of a meal long past: the next one comes in time.
+                if (Duration.between(target, Instant.now()) < MEAL_REMINDER_LATE) showMealReminder()
             }
             Alarm.Midnight -> if (prefs.calories) {
                 scheduleMidnight()
@@ -334,6 +370,31 @@ class Notifications(private val context: Context, private val container: AppCont
         manager.notify(ID_REMINDER, notification)
     }
 
+    /** Reminds to enter the dishes; a tap goes straight to entering one. Replaces the previous one. */
+    private fun showMealReminder() {
+        if (!permitted()) return
+        val open = openAddMeal()
+        val action = Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), "Gericht eintragen", open).build()
+        val notification = Notification.Builder(context, CHANNEL_MEALS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Schon gegessen?")
+            .setContentText("Denk daran, deine Gerichte einzutragen.")
+            .setContentIntent(open)
+            .addAction(action)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            // About today only.
+            .setTimeoutAfter(Duration.between(Instant.now(), nextMidnight(Instant.now(), ZoneId.systemDefault()).toInstant()).toMillis().coerceAtLeast(1))
+            .build()
+        manager.notify(ID_MEAL, notification)
+    }
+
+    private fun openAddMeal(): PendingIntent = PendingIntent.getActivity(
+        context, REQUEST_ADD_MEAL,
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ADD_MEAL, true),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun openToday(): PendingIntent = PendingIntent.getActivity(
         context, REQUEST_OPEN_TODAY,
         Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_TODAY, true),
@@ -386,14 +447,17 @@ class Notifications(private val context: Context, private val container: AppCont
     enum class Alarm(val action: String, val request: Int) {
         Reminder(ACTION_REMINDER_ALARM, 1),
         Midnight(ACTION_MIDNIGHT_ALARM, 2),
+        Meal(ACTION_MEAL_ALARM, 3),
     }
 
     companion object {
         const val CHANNEL_REMINDER = "reminder"
         const val CHANNEL_CALORIES = "calories"
+        const val CHANNEL_MEALS = "meals"
 
         const val ACTION_REMINDER_ALARM = "dev.welles.weighttracker.REMINDER_ALARM"
         const val ACTION_MIDNIGHT_ALARM = "dev.welles.weighttracker.MIDNIGHT_ALARM"
+        const val ACTION_MEAL_ALARM = "dev.welles.weighttracker.MEAL_ALARM"
         const val ACTION_ENTER_WEIGHT = "dev.welles.weighttracker.ENTER_WEIGHT"
         const val ACTION_CALORIES_DISMISSED = "dev.welles.weighttracker.CALORIES_DISMISSED"
         const val EXTRA_TARGET = "target"
@@ -402,12 +466,17 @@ class Notifications(private val context: Context, private val container: AppCont
 
         private const val ID_REMINDER = 1
         private const val ID_CALORIES = 2
+        private const val ID_MEAL = 3
 
         private const val REQUEST_OPEN_TODAY = 10
         private const val REQUEST_ENTER_WEIGHT = 11
         private const val REQUEST_CALORIES_DISMISSED = 12
+        private const val REQUEST_ADD_MEAL = 13
 
         private const val CONFIRMATION_SHOWN_MS = 10_000L
+
+        /** A meal reminder delivered later than this is left out. */
+        private val MEAL_REMINDER_LATE: Duration = Duration.ofHours(1)
 
         /** A receiver has about 10 s; what the server has not answered by then counts as unreachable. */
         private val SERVER_TIMEOUT = 8.seconds
