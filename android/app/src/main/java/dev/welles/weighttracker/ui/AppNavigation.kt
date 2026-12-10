@@ -87,7 +87,12 @@ fun AppNavigation(container: AppContainer) {
     when {
         !loaded -> Box(Modifier.fillMaxSize())
         current == null -> SetupScreen(container, onDone = { resetup = false })
-        resetup -> SetupScreen(container, onDone = { resetup = false }, onCancel = { resetup = false })
+        // A meal reminder tapped during the setup is dropped: the entry is not to open after it, out of the blue.
+        resetup -> SetupScreen(
+            container,
+            onDone = { container.addMeal.value = false; resetup = false },
+            onCancel = { container.addMeal.value = false; resetup = false },
+        )
         // A new connection starts the tabs afresh: nothing of the old server stays on screen.
         else -> key(current) {
             MainScreen(container, current.url, onResetup = {
