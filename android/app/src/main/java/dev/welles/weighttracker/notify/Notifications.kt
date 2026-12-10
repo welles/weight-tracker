@@ -55,6 +55,9 @@ class Notifications(private val context: Context, private val container: AppCont
     val prefs: Flow<NotificationPrefs> = settings.prefs
 
     init {
+        // The first calories channel was LOW, with an icon in the status bar. An existing channel's importance
+        // cannot be lowered reliably, so the quieter one has a new id and the old one goes.
+        manager.deleteNotificationChannel(OLD_CHANNEL_CALORIES)
         manager.createNotificationChannels(
             listOf(
                 NotificationChannel(CHANNEL_REMINDER, "Morgendliche Erinnerung", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -63,7 +66,8 @@ class Notifications(private val context: Context, private val container: AppCont
                 NotificationChannel(CHANNEL_MEALS, "Erinnerung an Gerichte", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Erinnert zu den eingestellten Uhrzeiten daran, die Gerichte einzutragen."
                 },
-                NotificationChannel(CHANNEL_CALORIES, "Kalorien heute", NotificationManager.IMPORTANCE_LOW).apply {
+                // MIN: only in the notification shade, no icon in the status bar.
+                NotificationChannel(CHANNEL_CALORIES, "Kalorien heute", NotificationManager.IMPORTANCE_MIN).apply {
                     description = "Zeigt dauerhaft die Kalorien des Tages und wie viel noch zum Ziel bleibt."
                     setShowBadge(false)
                 },
@@ -473,7 +477,8 @@ class Notifications(private val context: Context, private val container: AppCont
 
     companion object {
         const val CHANNEL_REMINDER = "reminder"
-        const val CHANNEL_CALORIES = "calories"
+        const val CHANNEL_CALORIES = "calories_quiet"
+        private const val OLD_CHANNEL_CALORIES = "calories"
         const val CHANNEL_MEALS = "meals"
 
         const val ACTION_REMINDER_ALARM = "dev.welles.weighttracker.REMINDER_ALARM"
