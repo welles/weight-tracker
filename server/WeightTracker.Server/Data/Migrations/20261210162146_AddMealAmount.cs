@@ -5,18 +5,25 @@
 namespace WeightTracker.Server.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class AddMealQuantity : Migration
+    public partial class AddMealAmount : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<int>(
+            migrationBuilder.AddColumn<double>(
                 name: "Quantity",
                 table: "Meals",
-                type: "INTEGER",
+                type: "REAL",
                 nullable: false,
-                // Dishes entered before there was a quantity are one piece.
-                defaultValue: 1);
+                // Dishes entered before there were amounts are one piece.
+                defaultValue: 1.0);
+
+            migrationBuilder.AddColumn<string>(
+                name: "Unit",
+                table: "Meals",
+                type: "TEXT",
+                maxLength: 20,
+                nullable: true);
         }
 
         /// <inheritdoc />
@@ -24,6 +31,10 @@ namespace WeightTracker.Server.Data.Migrations
         {
             migrationBuilder.DropColumn(
                 name: "Quantity",
+                table: "Meals");
+
+            migrationBuilder.DropColumn(
+                name: "Unit",
                 table: "Meals");
         }
     }

@@ -66,8 +66,8 @@ data class WeightStats(
 )
 
 /**
- * A dish; [healthScore] 1 (bad) … 5 (optimal), null when entered by hand. [calories] are those of the whole dish: [quantity]
- * equal pieces ("10× Plätzchen") of [unitCalories] each.
+ * A dish; [healthScore] 1 (bad) … 5 (optimal), null when entered by hand. [calories] are those of the whole dish, its
+ * [quantity] in [unit] ("0,5 l Mezzo Mix"; no unit = pieces, "10× Plätzchen").
  */
 @Serializable
 data class Meal(
@@ -81,13 +81,11 @@ data class Meal(
     val icon: String? = null,
     /** No icon yet, and the server's AI is about to draw it: a placeholder breathes. */
     val iconPending: Boolean = false,
-    val quantity: Int = 1,
-) {
-    /** Calories of one piece. */
-    val unitCalories: Int get() = calories / quantity.coerceAtLeast(1)
-}
+    val quantity: Double = 1.0,
+    val unit: String? = null,
+)
 
-/** A new or changed dish: [calories] of one piece, [quantity] (1 … [MAX_QUANTITY]) equal pieces. */
+/** A new or changed dish: [calories] of the whole dish, its [quantity] (more than 0, at most [MAX_QUANTITY]) in [unit] (null = pieces). */
 @Serializable
 data class MealInput(
     val date: LocalDate,
@@ -95,14 +93,15 @@ data class MealInput(
     val calories: Int,
     val healthScore: Int? = null,
     val healthReason: String? = null,
-    val quantity: Int = 1,
+    val quantity: Double = 1.0,
+    val unit: String? = null,
 )
 
-/** The most pieces of one dish (server Limits.MaxQuantity). */
-const val MAX_QUANTITY = 100
+/** The largest amount of a dish (server Limits.MaxQuantity). */
+const val MAX_QUANTITY = 10_000.0
 
-/** The most calories of one dish, all pieces together (server Limits.MaxCalories). */
-const val MAX_CALORIES = 20_000
+/** The longest unit (server Limits.UnitLength). */
+const val UNIT_LENGTH = 20
 
 /** A day: its dishes in entry order, their sum against the goal, the mean score and the weight. */
 @Serializable
@@ -155,8 +154,8 @@ data class EstimateRequest(
 )
 
 /**
- * The AI's proposal; [questions] (0–2) would improve it noticeably. [calories] are those of the whole dish: [quantity]
- * equal pieces ("10 Plätzchen") of [unitCalories] each.
+ * The AI's proposal; [questions] (0–2) would improve it noticeably. [calories] are those of the whole dish, its
+ * [quantity] in [unit] (null = pieces).
  */
 @Serializable
 data class Estimate(
@@ -166,8 +165,6 @@ data class Estimate(
     val healthScore: Int,
     val healthReason: String,
     val basis: String = "",
-    val quantity: Int = 1,
-) {
-    /** Calories of one piece. */
-    val unitCalories: Int get() = calories / quantity.coerceAtLeast(1)
-}
+    val quantity: Double = 1.0,
+    val unit: String? = null,
+)

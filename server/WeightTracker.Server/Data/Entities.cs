@@ -11,6 +11,7 @@ public sealed class WeightEntry
 /// <summary>
 /// A dish eaten on a day: title, calories and the AI's health score (1 bad … 5 optimal) with its reason. No time of day, no
 /// meal type, no macronutrients. The dishes of a day are shown in the order they were entered (<see cref="Id"/>).
+/// How much was eaten is <see cref="Quantity"/> <see cref="Unit"/>: "10× Plätzchen", "0,5 l Mezzo Mix", "1 Packung Gummibärchen".
 /// </summary>
 public sealed class Meal
 {
@@ -20,11 +21,14 @@ public sealed class Meal
 
     public string Title { get; set; } = "";
 
-    /// <summary>Calories of one piece; the whole dish has <see cref="Quantity"/> times as many.</summary>
+    /// <summary>Calories of the whole dish, all of <see cref="Quantity"/> together.</summary>
     public int Calories { get; set; }
 
-    /// <summary>How many equal pieces were eaten ("10× Plätzchen", "2× Cappuccino"); 1 for a dish that is not counted.</summary>
-    public int Quantity { get; set; } = 1;
+    /// <summary>How much was eaten, in <see cref="Unit"/>: 10 (pieces), 0.5 (l), 200 (g); 1 for a dish that is not measured.</summary>
+    public double Quantity { get; set; } = 1;
+
+    /// <summary>Free text ("l", "g", "Packung"); null = pieces, shown as "10× Plätzchen".</summary>
+    public string? Unit { get; set; }
 
     /// <summary>1 (bad) … 5 (optimal); null for a dish entered by hand without the AI's rating.</summary>
     public int? HealthScore { get; set; }

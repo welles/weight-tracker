@@ -36,8 +36,15 @@ object Format {
     /** "Montag, 8. Dezember 2026" */
     fun long(d: LocalDate): String = "${weekdays[d.dayOfWeek.value - 1]}, ${d.dayOfMonth}. ${months[d.monthValue - 1]} ${d.year}"
 
-    /** "10× Plätzchen"; a single piece without a count: "Cappuccino". */
-    fun pieces(quantity: Int, title: String): String = if (quantity > 1) "$quantity× $title" else title
+    /** "0,5", "10", "0,125": an amount without trailing zeros. */
+    fun amount(quantity: Double): String = quantity.plain().replace('.', ',')
+
+    /** "0,5 l Mezzo Mix", "10× Plätzchen", "Cappuccino": the title with the amount in front (as the web app). */
+    fun label(quantity: Double, unit: String?, title: String): String = when {
+        !unit.isNullOrBlank() -> "${amount(quantity)} ${unit.trim()} $title"
+        quantity == 1.0 -> title
+        else -> "${amount(quantity)}× $title"
+    }
 
     /** "Dezember 2026" */
     fun month(year: Int, month: Int): String = "${months[month - 1]} $year"

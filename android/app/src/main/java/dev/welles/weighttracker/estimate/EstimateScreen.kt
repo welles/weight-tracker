@@ -161,7 +161,7 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                         Text(estimate.healthReason, style = MaterialTheme.typography.bodyMedium)
                     }
                     OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    AmountFields(ui.quantity, vm::setQuantity, ui.calories, vm::setCalories)
+                    AmountFields(ui.amount, vm::setAmount)
                     if (estimate.basis.isNotBlank()) {
                         Text(estimate.basis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

@@ -3,6 +3,7 @@ package dev.welles.weighttracker.estimate
 import dev.welles.weighttracker.data.Estimate
 import dev.welles.weighttracker.data.EstimateImage
 import dev.welles.weighttracker.data.QuestionAnswer
+import dev.welles.weighttracker.ui.AmountInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -18,7 +19,7 @@ class RefineRequestTest {
             answers = listOf(" 2 Scheiben ", ""),
             correction = " doppelte Menge ",
             title = " Gouda-Brot ",
-            calories = "450",
+            amount = AmountInput(calories = "450"),
         )
         val images = listOf(EstimateImage("abc"))
 
@@ -34,7 +35,7 @@ class RefineRequestTest {
     @Test
     fun resendsTheLastAnswersWithoutNewQuestions() {
         val answered = listOf(QuestionAnswer("Wie viel Käse?", "2 Scheiben"))
-        val ui = EstimateUi(estimate = proposal.copy(questions = emptyList()), answered = answered, correction = "ohne Butter", title = "Käsebrot", calories = "380")
+        val ui = EstimateUi(estimate = proposal.copy(questions = emptyList()), answered = answered, correction = "ohne Butter", title = "Käsebrot", amount = AmountInput(calories = "380"))
 
         val request = refineRequest(ui, null)
 
@@ -45,21 +46,20 @@ class RefineRequestTest {
     }
 
     @Test
-    fun sendsTheEditedQuantityWithTheCaloriesOfTheWholeDish() {
-        val cookies = Estimate(emptyList(), "Plätzchen", 500, 2, "Zucker", quantity = 10)
-        assertEquals(50, cookies.unitCalories)
+    fun sendsTheEditedAmountWithItsUnit() {
+        val drink = Estimate(emptyList(), "Mezzo Mix", 210, 1, "Zucker", quantity = 0.5, unit = "l")
 
-        val request = refineRequest(EstimateUi(estimate = cookies, correction = "mit Schokolade", title = "Plätzchen", calories = "60", quantity = "12"), null)
-        assertEquals(cookies.copy(quantity = 12, calories = 720), request.previous)
+        val request = refineRequest(EstimateUi(estimate = drink, correction = "light", title = "Mezzo Mix", amount = AmountInput("1", " l ", "420")), null)
+        assertEquals(drink.copy(quantity = 1.0, calories = 420), request.previous)
 
-        // An invalid quantity keeps the proposal's; the calories of one piece stay those typed.
-        val invalid = refineRequest(EstimateUi(estimate = cookies, correction = "x", title = "Plätzchen", calories = "55", quantity = "0"), null)
-        assertEquals(cookies.copy(calories = 550), invalid.previous)
+        // An invalid amount keeps the proposal's amount and unit; the calories stay those typed.
+        val invalid = refineRequest(EstimateUi(estimate = drink, correction = "x", title = "Mezzo Mix", amount = AmountInput("0", "", "200")), null)
+        assertEquals(drink.copy(calories = 200), invalid.previous)
     }
 
     @Test
     fun keepsTheProposalForEmptyFieldsAndSendsNoEmptyCorrection() {
-        val ui = EstimateUi(description = "Brot", estimate = proposal.copy(questions = emptyList()), correction = "  ", title = " ", calories = "")
+        val ui = EstimateUi(description = "Brot", estimate = proposal.copy(questions = emptyList()), correction = "  ", title = " ", amount = AmountInput(quantity = "", calories = ""))
 
         val request = refineRequest(ui, null)
 

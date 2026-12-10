@@ -27,9 +27,13 @@ class FormatTest {
     }
 
     @Test
-    fun countsPiecesOnlyWhenThereAreSeveral() {
-        assertEquals("10× Plätzchen", Format.pieces(10, "Plätzchen"))
-        assertEquals("Cappuccino", Format.pieces(1, "Cappuccino"))
+    fun putsTheAmountBeforeTheTitle() {
+        assertEquals("10× Plätzchen", Format.label(10.0, null, "Plätzchen"))
+        assertEquals("0,5 l Mezzo Mix", Format.label(0.5, " l ", "Mezzo Mix"))
+        assertEquals("1 Packung Gummibärchen", Format.label(1.0, "Packung", "Gummibärchen"))
+        assertEquals("Cappuccino", Format.label(1.0, "", "Cappuccino"))
+        assertEquals("0,125", Format.amount(0.125))
+        assertEquals("200", Format.amount(200.0))
     }
 
     @Test

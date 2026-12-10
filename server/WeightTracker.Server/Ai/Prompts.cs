@@ -19,12 +19,14 @@ public static class Prompts
           übliche Portion für einen Erwachsenen an.
         - Denke an versteckte Kalorien: Öl und Butter beim Braten, Soßen, Dressings, Zucker in Getränken.
 
-        Anzahl: Besteht das Gegessene aus mehreren gleichen, einzeln gezählten Stücken oder Portionen (z. B.
-        „10 Plätzchen“, „2 Brötchen“, „3 Bier“), gib ihre Anzahl in „quantity“ und die Kalorien eines Stücks in
-        „calories“ an; der Titel beschreibt dann ein Stück, ohne die Anzahl (z. B. „Plätzchen“, nicht „10 Plätzchen“).
-        Sonst ist „quantity“ 1 und „calories“ gilt für die ganze Portion – so auch bei einem einzelnen Gericht oder
-        Getränk („Cappuccino“) und bei Mengen, die keine Stückzahl sind („200 g Nudeln“, „halbe Tafel Schokolade“).
-        Verschiedene Dinge zusammen (z. B. „Brötchen mit Kaffee“) sind ein Gericht mit „quantity“ 1.
+        Menge: Gib in „quantity“ und „unit“ an, wie viel gegessen wurde, und zwar so, wie die Person es sagt oder wie
+        man es natürlicherweise misst. „calories“ gilt immer für die ganze gegessene Menge.
+        - Einzeln gezählte, gleiche Stücke: die Anzahl ohne Einheit („10 Plätzchen“: quantity 10, unit "").
+        - Mengen mit Einheit: „0,5 l Mezzo Mix“: quantity 0.5, unit "l"; „200 g Nudeln“: 200, "g";
+          „eine Packung Gummibärchen“: 1, "Packung"; „2 Scheiben Brot“: 2, "Scheiben".
+        - Ein einzelnes Gericht oder Getränk ohne Mengenangabe („Cappuccino“, „Spaghetti Carbonara“) und
+          verschiedene Dinge zusammen („Brötchen mit Kaffee“): quantity 1, unit "".
+        Der Titel nennt die Menge nicht (z. B. „Mezzo Mix“, nicht „0,5 l Mezzo Mix“), die Einheit ist kurz.
 
         Rückfragen: Stelle höchstens zwei kurze, gezielte Fragen und nur dann, wenn die Antwort die Schätzung deutlich
         verbessern würde (z. B. Portionsgröße, Zubereitungsart, ob mit Soße). Frage nichts, was sich aus Beschreibung,
@@ -50,13 +52,14 @@ public static class Prompts
     {
         ["type"] = JsonSerializer.SerializeToElement("object"),
         ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
-        ["required"] = JsonSerializer.SerializeToElement(new[] { "questions", "title", "quantity", "calories", "health_score", "health_reason", "basis" }),
+        ["required"] = JsonSerializer.SerializeToElement(new[] { "questions", "title", "quantity", "unit", "calories", "health_score", "health_reason", "basis" }),
         ["properties"] = JsonSerializer.SerializeToElement(new Dictionary<string, object>
         {
             ["questions"] = new { type = "array", items = new { type = "string" }, description = "0 bis 2 Rückfragen; leer, wenn keine nötig ist." },
             ["title"] = new { type = "string" },
-            ["quantity"] = new { type = "integer", description = "Anzahl gleicher, einzeln gezählter Stücke; sonst 1." },
-            ["calories"] = new { type = "integer", description = "Kilokalorien eines Stücks; bei quantity 1 der ganzen gegessenen Portion." },
+            ["quantity"] = new { type = "number", description = "Gegessene Menge in unit; ohne Mengenangabe 1." },
+            ["unit"] = new { type = "string", description = "Kurze Einheit der Menge (l, g, Packung …); leer für Stück." },
+            ["calories"] = new { type = "integer", description = "Kilokalorien der ganzen gegessenen Menge." },
             ["health_score"] = new { type = "integer", @enum = new[] { 1, 2, 3, 4, 5 } },
             ["health_reason"] = new { type = "string" },
             ["basis"] = new { type = "string" },
@@ -73,9 +76,9 @@ public static class Prompts
         if (request.Previous is { } p)
         {
             text.AppendLine();
-            var amount = p.Quantity > 1 ? $"{p.Quantity} Stück zu je {p.UnitCalories} kcal" : $"{p.Calories} kcal";
-            text.AppendLine($"Deine bisherige Schätzung: {p.Title}, {amount}, Gesundheit {p.HealthScore}/5. Grundlage: {p.Basis}");
-            text.AppendLine("Titel, Anzahl und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
+            var amount = Amount.Of(p.Quantity, p.Unit) is { Length: > 0 } a ? $"Menge {a}, " : "";
+            text.AppendLine($"Deine bisherige Schätzung: {p.Title}, {amount}{p.Calories} kcal, Gesundheit {p.HealthScore}/5. Grundlage: {p.Basis}");
+            text.AppendLine("Titel, Menge und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
                             "solange meine Antworten oder meine Korrektur nichts anderes ergeben.");
         }
         if (request.Answers is { Count: > 0 } answers)
@@ -99,7 +102,7 @@ public static class Prompts
     }
 
     private sealed record Answer(
-        List<string>? Questions, string? Title, int? Quantity, int? Calories, int? Health_Score, string? Health_Reason, string? Basis);
+        List<string>? Questions, string? Title, double? Quantity, string? Unit, int? Calories, int? Health_Score, string? Health_Reason, string? Basis);
 
     /// <exception cref="EstimateException">No usable answer.</exception>
     public static EstimateDto Parse(string? json, bool final)
@@ -128,17 +131,19 @@ public static class Prompts
 
         var questions = final ? [] : (a.Questions ?? []).Where(q => !string.IsNullOrWhiteSpace(q)).Select(q => Clip(q.Trim(), 300))
             .Take(EstimateValidation.MaxQuestions).ToList();
-        // Calories are those of one piece; the dish gets them times the quantity, within the limit of a dish.
-        var quantity = Math.Clamp(a.Quantity ?? 1, 1, Data.Limits.MaxQuantity);
-        var unit = Math.Clamp(calories, 0, Data.Limits.MaxCalories / quantity);
+        // A nonsensical amount is read as one piece; the calories are always those of the whole dish.
+        var measured = a.Quantity is { } q && !double.IsNaN(q) && Math.Round(q, Data.Limits.QuantityDecimals) > 0 && q <= Data.Limits.MaxQuantity;
+        var quantity = measured ? Math.Round(a.Quantity!.Value, Data.Limits.QuantityDecimals) : 1;
+        var unit = measured && a.Unit?.Trim() is { Length: > 0 } u ? Clip(u, Data.Limits.UnitLength) : null;
         return new EstimateDto(
             questions,
             Clip(title.Trim(), Data.Limits.TitleLength),
-            unit * quantity,
+            Math.Clamp(calories, 0, Data.Limits.MaxCalories),
             Math.Clamp(score, 1, 5),
             Clip(a.Health_Reason?.Trim() ?? "", Data.Limits.ReasonLength),
             Clip(a.Basis?.Trim() ?? "", 2000),
-            quantity);
+            quantity,
+            unit);
     }
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];

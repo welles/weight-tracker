@@ -78,6 +78,7 @@ public sealed class EstimateTests : IAsyncLifetime
         new EstimateRequest("Pizza", Answers: [null!]),
         new EstimateRequest("Pizza", Previous: new EstimateDto(["a", "b", "c"], "P", 1, 3, "", "")),
         new EstimateRequest("Pizza", Previous: new EstimateDto([], "P", 1, 3, "", "", Quantity: 0)),
+        new EstimateRequest("Pizza", Previous: new EstimateDto([], "P", 1, 3, "", "", 1, new string('l', 21))),
     };
 
     [Theory]
@@ -133,23 +134,26 @@ public sealed class PromptTests
     }
 
     [Fact]
-    public void Pieces_come_with_the_calories_of_one_and_the_whole_dish()
+    public void An_amount_comes_with_its_unit_and_the_calories_of_the_whole_dish()
     {
-        var e = Prompts.Parse("""{"questions":[],"title":"Plätzchen","quantity":10,"calories":50,"health_score":2,"health_reason":"Zucker","basis":"je 10 g"}""", false);
-        Assert.Equal(("Plätzchen", 10, 50, 500), (e.Title, e.Quantity, e.UnitCalories, e.Calories));
-        // Without a quantity (or a nonsensical one) it is one piece; the whole dish stays within the limit.
-        Assert.Equal(1, Prompts.Parse(Answer, false).Quantity);
-        Assert.Equal(1, Prompts.Parse(Answer.Replace("\"calories\"", "\"quantity\":0,\"calories\""), false).Quantity);
-        var many = Prompts.Parse(Answer.Replace("\"calories\":25000", "\"quantity\":500,\"calories\":300"), false);
-        Assert.Equal((100, 200, 20000), (many.Quantity, many.UnitCalories, many.Calories));
+        var e = Prompts.Parse("""{"questions":[],"title":"Mezzo Mix","quantity":0.5,"unit":" l ","calories":210,"health_score":1,"health_reason":"Zucker","basis":"42 kcal/100 ml"}""", false);
+        Assert.Equal(("Mezzo Mix", 0.5, "l", 210), (e.Title, e.Quantity, e.Unit, e.Calories));
+        var cookies = Prompts.Parse("""{"questions":[],"title":"Plätzchen","quantity":10,"unit":"","calories":500,"health_score":2,"health_reason":"","basis":""}""", false);
+        Assert.Equal((10.0, null as string), (cookies.Quantity, cookies.Unit));
+        // Without an amount (or a nonsensical one) it is one piece, without a unit.
+        Assert.Equal((1.0, null as string), (Prompts.Parse(Answer, false).Quantity, Prompts.Parse(Answer, false).Unit));
+        var broken = Prompts.Parse(Answer.Replace("\"calories\"", "\"quantity\":0,\"unit\":\"l\",\"calories\""), false);
+        Assert.Equal((1.0, null as string), (broken.Quantity, broken.Unit));
     }
 
     [Fact]
-    public void A_previous_proposal_of_several_pieces_names_them()
+    public void A_previous_proposal_names_its_amount()
     {
-        var text = Prompts.User(new EstimateRequest("Plätzchen", Correction: "es waren 12",
-            Previous: new EstimateDto([], "Plätzchen", 500, 2, "Zucker", "je 10 g", Quantity: 10)), final: true);
-        Assert.Contains("Plätzchen, 10 Stück zu je 50 kcal", text);
+        var text = Prompts.User(new EstimateRequest("Mezzo Mix", Correction: "es war ein Liter",
+            Previous: new EstimateDto([], "Mezzo Mix", 210, 1, "Zucker", "42 kcal/100 ml", 0.5, "l")), final: true);
+        Assert.Contains("Mezzo Mix, Menge 0,5 l, 210 kcal", text);
+        var cookies = Prompts.User(new EstimateRequest("Plätzchen", Previous: new EstimateDto([], "Plätzchen", 500, 2, "", "", 10)), final: false);
+        Assert.Contains("Plätzchen, Menge 10×, 500 kcal", cookies);
     }
 
     [Fact]

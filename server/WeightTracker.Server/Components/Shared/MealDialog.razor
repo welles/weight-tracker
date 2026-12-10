@@ -15,7 +15,7 @@
         }
         <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
                       Immediate="true" Class="mb-3" AutoFocus="@(Meal is null)" OnKeyUp="OnKeyAsync" />
-        <AmountFields @bind-Quantity="_quantity" @bind-Calories="_calories" OnKeyUp="OnKeyAsync" />
+        <AmountFields @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" OnKeyUp="OnKeyAsync" />
     </DialogContent>
     <DialogActions>
         @if (Meal is not null)
@@ -38,16 +38,18 @@
     [Parameter] public DateOnly Date { get; set; }
 
     private string _title = "";
-    /// <summary>Of one piece.</summary>
+    /// <summary>Of the whole dish.</summary>
     private int? _calories;
-    private int? _quantity = 1;
+    private double? _quantity = 1;
+    private string? _unit;
     private bool _busy;
 
     protected override void OnInitialized()
     {
         _title = Meal?.Title ?? "";
-        _calories = Meal?.UnitCalories;
+        _calories = Meal?.Calories;
         _quantity = Meal?.Quantity ?? 1;
+        _unit = Meal?.Unit;
     }
 
     private async Task SaveAsync()
@@ -56,8 +58,8 @@
         _busy = true;
         try
         {
-            if (Meal is null) await Meals.AddAsync(new MealInput(Date, _title, calories, Quantity: quantity));
-            else if (await Meals.UpdateAsync(Meal.Id, new MealInput(Meal.Date, _title, calories, Meal.HealthScore, Meal.HealthReason, quantity)) is null)
+            if (Meal is null) await Meals.AddAsync(new MealInput(Date, _title, calories, Quantity: quantity, Unit: _unit));
+            else if (await Meals.UpdateAsync(Meal.Id, new MealInput(Meal.Date, _title, calories, Meal.HealthScore, Meal.HealthReason, quantity, _unit)) is null)
                 Snackbar.Add("Das Gericht gibt es nicht mehr.", Severity.Warning);
             Dialog.Close(DialogResult.Ok(true));
         }
@@ -92,7 +94,7 @@
 
     private async Task ConfirmAndDeleteAsync()
     {
-        var confirmed = await Dialogs.ShowMessageBoxAsync("Gericht löschen?", $"„{Format.Pieces(Meal!.Quantity, Meal.Title)}“ wird gelöscht.", yesText: "Löschen", cancelText: "Abbrechen");
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Gericht löschen?", $"„{Amount.Label(Meal!.Quantity, Meal.Unit, Meal.Title)}“ wird gelöscht.", yesText: "Löschen", cancelText: "Abbrechen");
         if (confirmed != true) return;
         await Meals.DeleteAsync(Meal.Id);
         Dialog.Close(DialogResult.Ok(true));

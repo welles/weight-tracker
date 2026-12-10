@@ -7,6 +7,7 @@ import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.Day
 import dev.welles.weighttracker.data.Meal
 import dev.welles.weighttracker.data.MealInput
+import dev.welles.weighttracker.ui.AmountInput
 import dev.welles.weighttracker.ui.BaseViewModel
 import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.Load
@@ -173,21 +174,24 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
         }, { _weightDone.trySend(date) })
     }
 
-    /** A new dish by hand ([meal] null) on [date] or a changed one, [calories] of one piece; the AI's rating stays with the dish. */
-    fun saveMeal(meal: Meal?, date: LocalDate, title: String, calories: Int, quantity: Int) {
+    /** A new dish by hand ([meal] null) on [date] or a changed one with its [amount]; the AI's rating stays with the dish. */
+    fun saveMeal(meal: Meal?, date: LocalDate, title: String, amount: AmountInput) {
+        val quantity = amount.amount ?: return
+        val calories = amount.kcal ?: return
+        val unit = amount.unitOrNull
         write({ _busy.value = it }, {
             if (meal == null) {
-                api.addMeal(MealInput(date, title.trim(), calories, quantity = quantity))
-                message("„${Format.pieces(quantity, title.trim())}“ eingetragen")
+                api.addMeal(MealInput(date, title.trim(), calories, quantity = quantity, unit = unit))
+                message("„${Format.label(quantity, unit, title.trim())}“ eingetragen")
             } else {
-                api.updateMeal(meal.id, MealInput(meal.date, title.trim(), calories, meal.healthScore, meal.healthReason, quantity))
+                api.updateMeal(meal.id, MealInput(meal.date, title.trim(), calories, meal.healthScore, meal.healthReason, quantity, unit))
             }
         }, { _mealDone.trySend(Unit) })
     }
 
     fun deleteMeal(meal: Meal) {
         write({ _busy.value = it }, {
-            if (api.deleteMeal(meal.id)) message("„${Format.pieces(meal.quantity, meal.title)}“ gelöscht") else message("Das Gericht gibt es nicht mehr.")
+            if (api.deleteMeal(meal.id)) message("„${Format.label(meal.quantity, meal.unit, meal.title)}“ gelöscht") else message("Das Gericht gibt es nicht mehr.")
         }, { _mealDone.trySend(Unit) })
     }
 
