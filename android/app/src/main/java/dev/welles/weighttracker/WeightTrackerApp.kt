@@ -51,7 +51,7 @@ class AppContainer(app: Application) {
     /** The server's version and whether the AI estimate is there; null until read. */
     val meta: StateFlow<Meta?> = _meta.asStateFlow()
 
-    /** The morning reminder and the "calories today" notification; the latter follows every write of the app. */
+    /** The morning reminder, the meal reminders and the "calories today" notification; the last follows every write of the app. */
     val notifications = Notifications(app, this)
 
     /** A notification asked to show today's day; the main screen does and resets it. */

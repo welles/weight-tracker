@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,7 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
     var openMealDate by rememberSaveable { mutableStateOf<String?>(null) }
     Messages(vm)
     LaunchedEffect(vm) { vm.mealDone.collect { openMeal = null } }
+    SideEffect { vm.mealDialogOpen = openMeal != null }
     LaunchedEffect(vm) {
         vm.addMeal.collect {
             openMealDate = it.toString()
@@ -125,7 +127,7 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
                 // Another day is shown by now, or the dish was deleted elsewhere meanwhile: closed for good, so that it
                 // does not pop up later on its own.
                 if (openMealDate == day.date.toString() && (id == 0 || meal != null)) {
-                    // Keyed: a new dish opened over an open one (from the meal reminder) starts with empty fields.
+                    // Keyed: each dish (and a new one) starts with its own fields, never those of the dialog before.
                     key(id) { MealDialog(meal, day.date, vm, onClose = { openMeal = null }) }
                 } else {
                     LaunchedEffect(Unit) { openMeal = null }

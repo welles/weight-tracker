@@ -128,30 +128,34 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
     }
 
     // The meal reminder was tapped: enter a dish for today, the way the "Gericht eintragen" button does.
-    // Not keyed on the flag it resets: that would cancel the wait for the server below.
+    // Not keyed on the flag it resets: that would cancel the wait for the server below. The flag is reset only once
+    // the tap is dealt with, so that an activity recreated during the wait (rotation) deals with it again.
     LaunchedEffect(Unit) {
         container.addMeal.collect { addMeal ->
             if (!addMeal) return@collect
-            container.addMeal.value = false
             val today = LocalDate.now()
             fun estimateOfToday() = nav.currentBackStackEntry?.takeIf { it.destination.route == Routes.ESTIMATE }
                 ?.arguments?.getString("date") == today.toString()
             // An estimate of today under way is just that: it stays as it is.
-            if (estimateOfToday()) return@collect
+            if (estimateOfToday()) {
+                container.addMeal.value = false
+                return@collect
+            }
             dayVm.show(today)
             nav.selectTab(Routes.DAY)
             // The tab may come back with an estimate on it: one of today stays, one of another day gives way.
-            if (estimateOfToday()) return@collect
+            if (estimateOfToday()) {
+                container.addMeal.value = false
+                return@collect
+            }
             if (nav.currentDestination?.route == Routes.ESTIMATE) nav.popBackStack()
             // Right after a cold start the server may not have said yet whether the AI is there.
             val meta = container.meta.value ?: withTimeoutOrNull(META_WAIT) { container.meta.first { it != null } }
-            // Moved on to elsewhere meanwhile: nothing pops up there, or later out of the blue.
-            if (nav.currentDestination?.route != Routes.DAY) return@collect
-            if (meta?.ai == true) {
-                // A dish dialog still open would come back once the estimate is closed.
-                dayVm.closeMealDialog()
-                nav.navigate("estimate/$today")
-            } else dayVm.addMealToday()
+            container.addMeal.value = false
+            // Moved on meanwhile (another tab or day), or a dish dialog is open (one opened by hand during the wait,
+            // or one already open): that stays as it is, and nothing pops up later out of the blue.
+            if (nav.currentDestination?.route != Routes.DAY || dayVm.date.value != today || dayVm.mealDialogOpen) return@collect
+            if (meta?.ai == true) nav.navigate("estimate/$today") else dayVm.addMealToday()
         }
     }
 
