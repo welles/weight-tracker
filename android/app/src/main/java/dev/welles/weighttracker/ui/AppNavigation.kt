@@ -117,15 +117,24 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
     }
 
     // The meal reminder was tapped: enter a dish for today, the way the "Gericht eintragen" button does.
-    val addMeal by container.addMeal.collectAsStateWithLifecycle()
-    LaunchedEffect(addMeal) {
-        if (addMeal) {
+    // Not keyed on the flag it resets: that would cancel the wait for the server below.
+    LaunchedEffect(Unit) {
+        container.addMeal.collect { addMeal ->
+            if (!addMeal) return@collect
             container.addMeal.value = false
-            dayVm.show(LocalDate.now())
+            val today = LocalDate.now()
+            dayVm.show(today)
             nav.selectTab(Routes.DAY)
             // Right after a cold start the server may not have said yet whether the AI is there.
             val meta = container.meta.value ?: withTimeoutOrNull(META_WAIT) { container.meta.first { it != null } }
-            if (meta?.ai == true) nav.navigate("estimate/${LocalDate.now()}") else dayVm.addMealToday()
+            if (meta?.ai == true) {
+                // An estimate restored with the tab: one of today stays, one of another day gives way.
+                val open = nav.currentBackStackEntry?.takeIf { it.destination.route == Routes.ESTIMATE }
+                if (open?.arguments?.getString("date") != today.toString()) {
+                    if (open != null) nav.popBackStack()
+                    nav.navigate("estimate/$today")
+                }
+            } else dayVm.addMealToday()
         }
     }
 

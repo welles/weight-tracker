@@ -56,8 +56,12 @@ class NotificationSettings(private val context: Context) {
         context.notificationStore.edit { it[meals] = enabled }
     }
 
-    suspend fun setMealTimes(times: List<LocalTime>) {
-        context.notificationStore.edit { it[mealTimes] = mealTimesText(times) }
+    /**
+     * Changes the meal times with [change] in one go, on the list as stored: quick edits one after the other each see
+     * the one before.
+     */
+    suspend fun updateMealTimes(change: (List<LocalTime>) -> List<LocalTime>) {
+        context.notificationStore.edit { it[mealTimes] = mealTimesText(change(it.toPrefs().mealTimes)) }
     }
 
     suspend fun setReminder(enabled: Boolean) {
