@@ -5,7 +5,11 @@ namespace WeightTracker.Server.Services;
 
 /// <summary>A dish of a day.</summary>
 /// <param name="HealthScore">1 (bad) … 5 (optimal); null for a dish entered by hand.</param>
-public sealed record MealDto(int Id, DateOnly Date, string Title, int Calories, int? HealthScore, string? HealthReason);
+/// <param name="Icon">The AI's icon of the dish, a sanitised SVG on a 64×64 canvas; null until it is drawn (a few seconds to minutes after the dish is entered or renamed).</param>
+/// <param name="IconPending">No icon yet, and the AI is about to draw it: the clients show a placeholder that breathes. False when
+/// there is no AI, today's drawings are used up or the AI gave up on the title (then the icon's place stays empty).</param>
+public sealed record MealDto(
+    int Id, DateOnly Date, string Title, int Calories, int? HealthScore, string? HealthReason, string? Icon = null, bool IconPending = false);
 
 /// <summary>
 /// What is written for a new dish or an edited one. Day and calories are required (a missing one is refused, not 0).
@@ -34,7 +38,8 @@ public sealed record CalendarDto(int Year, int Month, int Goal, IReadOnlyList<Ca
 /// <param name="AverageWeight">Mean of the week's weights; null without one.</param>
 public sealed record WeekDto(DateOnly Start, double? AverageCalories, int DaysWithMeals, double? AverageWeight);
 
-public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock, SettingsService settings, ChangeNotifier changes)
+public sealed class MealService(
+    IDbContextFactory<AppDbContext> db, Clock clock, SettingsService settings, ChangeNotifier changes, Ai.MealIconPainter icons)
 {
     /// <exception cref="ValidationException">The day lies outside the allowed range.</exception>
     public async Task<DayDto> DayAsync(DateOnly date, CancellationToken ct = default)
@@ -42,7 +47,7 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         clock.EnsureValidDay(date);
         var goal = (await settings.GetAsync(ct)).DailyCalorieGoal;
         await using var ctx = await db.CreateDbContextAsync(ct);
-        var meals = await ctx.Meals.AsNoTracking().Where(m => m.Date == date).OrderBy(m => m.Id).Select(m => ToDto(m)).ToListAsync(ct);
+        var meals = (await ctx.Meals.AsNoTracking().Where(m => m.Date == date).OrderBy(m => m.Id).ToListAsync(ct)).Select(ToDto).ToList();
         var weight = await ctx.Weights.AsNoTracking().Where(w => w.Date == date).Select(w => (int?)w.Kg).SingleOrDefaultAsync(ct);
         var total = meals.Sum(m => m.Calories);
         return new DayDto(date, meals, total, Average(meals.Select(m => m.HealthScore)), goal, total > goal, weight);
@@ -51,7 +56,7 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
     public async Task<MealDto?> GetAsync(int id, CancellationToken ct = default)
     {
         await using var ctx = await db.CreateDbContextAsync(ct);
-        return await ctx.Meals.AsNoTracking().Where(m => m.Id == id).Select(m => ToDto(m)).SingleOrDefaultAsync(ct);
+        return await ctx.Meals.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, ct) is { } meal ? ToDto(meal) : null;
     }
 
     /// <exception cref="ValidationException">Invalid title, calories, score or day.</exception>
@@ -60,6 +65,10 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         var meal = new Meal();
         Apply(Validate(input), meal);
         await using var ctx = await db.CreateDbContextAsync(ct);
+        // Eaten before: the icon of that dish right away (the painter also finds titles that differ in case or spaces).
+        var known = await ctx.Meals.AsNoTracking().Where(m => m.Title == meal.Title && m.Icon != null).OrderByDescending(m => m.Id)
+            .Select(m => m.Icon).FirstOrDefaultAsync(ct);
+        if (Ai.IconSvg.IsCurrent(known)) meal.Icon = known;
         ctx.Meals.Add(meal);
         await ctx.SaveChangesAsync(ct);
         changes.Notify();
@@ -74,6 +83,8 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         await using var ctx = await db.CreateDbContextAsync(ct);
         var meal = await ctx.Meals.FindAsync([id], ct);
         if (meal is null) return null;
+        // A new title gets a new icon (drawn by the painter); a corrected spelling or case keeps it.
+        if (Ai.MealIconPainter.Key(input.Title) != Ai.MealIconPainter.Key(meal.Title)) meal.Icon = null;
         // Keep the AI's rating when the edit carries none (e.g. only the title or calories were corrected).
         Apply(input.HealthScore is null ? input with { HealthScore = meal.HealthScore, HealthReason = meal.HealthReason } : input, meal);
         await ctx.SaveChangesAsync(ct);
@@ -163,5 +174,6 @@ public sealed class MealService(IDbContextFactory<AppDbContext> db, Clock clock,
         return values.Count > 0 ? values.Average() : null;
     }
 
-    private static MealDto ToDto(Meal m) => new(m.Id, m.Date, m.Title, m.Calories, m.HealthScore, m.HealthReason);
+    private MealDto ToDto(Meal m) =>
+        new(m.Id, m.Date, m.Title, m.Calories, m.HealthScore, m.HealthReason, m.Icon, m.Icon is null && icons.WillDraw(m.Title));
 }

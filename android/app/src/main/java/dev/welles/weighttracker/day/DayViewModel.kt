@@ -14,6 +14,7 @@ import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,6 +73,9 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
             state[FOLLOWS_TODAY] = value
         }
     private var loadJob: Job? = null
+    private var iconJob: Job? = null
+    private var iconsFor: Set<Int> = emptySet()
+    private var iconPolls = 0
 
     // The first load comes from the screen's resume (refresh).
     init {
@@ -109,12 +113,33 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
         if (!silent || _day.value !is Load.Loaded) _day.value = Load.Loading
         loadJob = viewModelScope.launch {
             try {
-                _day.value = Load.Loaded(api.day(date))
+                val day = api.day(date)
+                _day.value = Load.Loaded(day)
+                awaitIcons(day)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
                 if (silent && _day.value is Load.Loaded) backgroundMessage(e.message ?: "Fehler") else _day.value = Load.Failed(e.message ?: "Fehler")
             }
+        }
+    }
+
+    /**
+     * The server draws a dish's icon a few seconds to a minute after it was entered or renamed: while dishes of the day
+     * wait for one ([Meal.iconPending]), the day is read again a few times (a stuck drawing does not poll forever).
+     */
+    private fun awaitIcons(day: Day) {
+        val missing = day.meals.filter { it.iconPending }.map { it.id }.toSet()
+        if (missing != iconsFor) {
+            iconsFor = missing
+            iconPolls = 0
+        }
+        iconJob?.cancel()
+        if (missing.isEmpty() || iconPolls >= ICON_POLLS) return
+        iconPolls++
+        iconJob = viewModelScope.launch {
+            delay(ICON_POLL_MS)
+            load(silent = true)
         }
     }
 
@@ -157,5 +182,7 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
     private companion object {
         const val DATE = "date"
         const val FOLLOWS_TODAY = "followsToday"
+        const val ICON_POLLS = 8
+        const val ICON_POLL_MS = 15_000L
     }
 }

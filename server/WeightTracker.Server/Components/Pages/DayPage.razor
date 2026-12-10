@@ -65,6 +65,14 @@
             @foreach (var meal in day.Meals)
             {
                 <button type="button" class="wt-list-row wt-meal" @onclick="() => OpenAsync(meal)">
+                    @if (meal.Icon is { } icon)
+                    {
+                        <img class="wt-meal-icon" src="@WeightTracker.Server.Ai.IconSvg.DataUrl(icon)" alt="" />
+                    }
+                    else
+                    {
+                        <span class="wt-meal-icon @(meal.IconPending ? "wt-meal-icon-pending" : "")" title="@(meal.IconPending ? "Icon wird gezeichnet" : null)"></span>
+                    }
                     <span class="wt-meal-title">@meal.Title</span>
                     <span class="wt-list-value">@Format.Number(meal.Calories) kcal</span>
                     <span class="wt-meal-score"><HealthSmiley Score="meal.HealthScore" /></span>

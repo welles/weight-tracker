@@ -20,6 +20,9 @@ public sealed class AiOptions
 
     /// <summary>Estimates per hour; protects the bill from a client stuck in a retry loop.</summary>
     public int MaxPerHour { get; set; } = 60;
+
+    /// <summary>Icons of dishes the AI draws per day at most (see <see cref="MealIconPainter"/>); 0 = none.</summary>
+    public int IconsPerDay { get; set; } = 50;
 }
 
 /// <summary>

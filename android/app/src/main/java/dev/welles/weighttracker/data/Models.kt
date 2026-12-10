@@ -74,6 +74,10 @@ data class Meal(
     val calories: Int,
     val healthScore: Int? = null,
     val healthReason: String? = null,
+    /** The AI's icon (sanitised SVG, 64×64); null until the server has drawn it. */
+    val icon: String? = null,
+    /** No icon yet, and the server's AI is about to draw it: a placeholder breathes. */
+    val iconPending: Boolean = false,
 )
 
 @Serializable

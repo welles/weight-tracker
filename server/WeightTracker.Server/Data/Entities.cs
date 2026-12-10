@@ -27,6 +27,9 @@ public sealed class Meal
 
     /// <summary>Why the dish got its score; null without a score.</summary>
     public string? HealthReason { get; set; }
+
+    /// <summary>Drawn by the AI from the title (<see cref="Ai.MealIconPainter"/>), sanitised SVG (<see cref="Ai.IconSvg"/>); null = none (yet).</summary>
+    public string? Icon { get; set; }
 }
 
 /// <summary>The user's settings; a single row.</summary>
