@@ -34,16 +34,19 @@
 
     [Parameter] public EventCallback<KeyboardEventArgs> OnKeyUp { get; set; }
 
-    // Calories per unit: kept while the amount is typed ("0" on the way to "0,5" must not lose it).
+    // Calories per unit: kept while the amount is typed ("0" on the way to "0,5" must not lose it). None after calories
+    // typed without a valid amount: they then stay as typed until they are typed again.
     private double? _rate;
     // The amount as typed ("0," on the way to "0,5").
     private string _text = "";
     private (double?, int?) _seen = (double.NaN, null);
+    // While this component reports its own values, the parent may render in between with only some of them.
+    private bool _reporting;
 
     protected override void OnParametersSet()
     {
         // A new dish or proposal from outside: its own rate and amount.
-        if (_seen != (Quantity, Calories))
+        if (!_reporting && _seen != (Quantity, Calories))
         {
             _rate = Quantity > 0 && Calories is { } c ? c / Quantity.Value : null;
             _text = Quantity is { } q ? Amount.Number(q) : "";
@@ -56,15 +59,8 @@
         _text = text ?? "";
         var quantity = Amount.Parse(_text) is { } q && q > 0 && q <= WeightTracker.Server.Data.Limits.MaxQuantity ? q : (double?)null;
         Quantity = quantity;
-        if (quantity is { } amount && _rate is { } rate)
-        {
-            Calories = (int)Math.Round(Math.Min(rate * amount, int.MaxValue));
-            await CaloriesChanged.InvokeAsync(Calories);
-        }
-        // Calories typed while there was no amount: they stay, and the rate follows from them.
-        else if (quantity is { } typed && Calories is { } kcal) _rate = kcal / typed;
-        _seen = (Quantity, Calories);
-        await QuantityChanged.InvokeAsync(quantity);
+        if (quantity is { } amount && _rate is { } rate) Calories = (int)Math.Round(Math.Min(rate * amount, int.MaxValue));
+        await ReportAsync(quantityChanged: true);
     }
 
     private async Task OnCaloriesAsync(int? calories)
@@ -72,8 +68,23 @@
         Calories = calories;
         // Calories typed without a valid amount drop the old rate: the next amount must not overwrite them with it.
         if (calories is { } c) _rate = Quantity > 0 ? c / Quantity.Value : null;
+        await ReportAsync(quantityChanged: false);
+    }
+
+    /// <summary>Tells the parent the new values; renders in between do not count as a dish from outside.</summary>
+    private async Task ReportAsync(bool quantityChanged)
+    {
         _seen = (Quantity, Calories);
-        await CaloriesChanged.InvokeAsync(calories);
+        _reporting = true;
+        try
+        {
+            if (quantityChanged) await QuantityChanged.InvokeAsync(Quantity);
+            await CaloriesChanged.InvokeAsync(Calories);
+        }
+        finally
+        {
+            _reporting = false;
+        }
     }
 
     /// <summary>Calories per unit, when it says more than the total (not for a single piece).</summary>

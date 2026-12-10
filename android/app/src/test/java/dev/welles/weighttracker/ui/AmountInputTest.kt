@@ -30,9 +30,13 @@ class AmountInputTest {
 
     @Test
     fun caloriesTypedWithoutAnAmountStay() {
-        val typed = drink.withQuantity("").withCalories("300").withQuantity("1")
-        assertEquals(AmountInput("1", "l", "300", 300.0), typed)
-        assertEquals("600", typed.withQuantity("2").calories)
+        val cleared = drink.withQuantity("").withCalories("300")
+        // However many keystrokes the amount takes.
+        assertEquals(AmountInput("15", "l", "300", null), cleared.withQuantity("1").withQuantity("15"))
+        assertEquals("300", cleared.withQuantity("0").withQuantity("0,").withQuantity("0,2").withQuantity("0,25").calories)
+        // Typing them again with an amount, or − / +, scales from them again.
+        assertEquals("150", cleared.withQuantity("1").withCalories("300").withQuantity("0,5").calories)
+        assertEquals("600", cleared.withQuantity("1").more().calories)
     }
 
     @Test

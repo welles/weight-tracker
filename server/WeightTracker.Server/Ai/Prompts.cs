@@ -134,7 +134,9 @@ public static class Prompts
         // A nonsensical amount is read as one piece; the calories are always those of the whole dish.
         var measured = a.Quantity is { } q && !double.IsNaN(q) && Math.Round(q, Data.Limits.QuantityDecimals) > 0 && q <= Data.Limits.MaxQuantity;
         var quantity = measured ? Math.Round(a.Quantity!.Value, Data.Limits.QuantityDecimals) : 1;
-        var unit = measured && a.Unit?.Trim() is { Length: > 0 } u ? Clip(u, Data.Limits.UnitLength) : null;
+        // Control characters (a tab, a newline) would be refused when the dish is saved, invisibly in the one-line field.
+        var cleanUnit = new string((a.Unit ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+        var unit = measured && cleanUnit.Length > 0 ? Clip(cleanUnit, Data.Limits.UnitLength).Trim() : null;
         return new EstimateDto(
             questions,
             Clip(title.Trim(), Data.Limits.TitleLength),
