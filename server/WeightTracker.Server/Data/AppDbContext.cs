@@ -21,7 +21,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.ToTable("Meals");
             e.Property(m => m.Title).HasMaxLength(Limits.TitleLength);
-            e.Property(m => m.HealthReason).HasMaxLength(Limits.ReasonLength);            e.HasIndex(m => m.Date);
+            e.Property(m => m.HealthReason).HasMaxLength(Limits.ReasonLength);
+            e.HasIndex(m => m.Date);
         });
         b.Entity<UserSettings>(e =>
         {

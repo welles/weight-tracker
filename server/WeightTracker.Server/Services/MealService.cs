@@ -21,7 +21,11 @@ public sealed record MealDto(
 /// What is written for a new dish or an edited one. Day and calories are required (a missing one is refused, not 0).
 /// The health score comes from the AI only: on an edit without a score the dish keeps its rating.
 /// </summary>
-/// <param name="Calories">Of one piece; the dish counts <paramref name="Quantity"/> times as many (without a quantity: the whole dish).</param>
+/// <param name="Calories">
+/// Of one piece; the dish counts <paramref name="Quantity"/> times as many. Unlike <see cref="MealDto.Calories"/> (the whole
+/// dish): a client writes <see cref="MealDto.UnitCalories"/> back. Without a quantity (apps from before quantities) it is
+/// the whole dish as one piece.
+/// </param>
 /// <param name="Quantity">How many equal pieces, 1 … <see cref="Limits.MaxQuantity"/>; missing = 1.</param>
 public sealed record MealInput(
     [property: System.Text.Json.Serialization.JsonRequired] DateOnly Date,
