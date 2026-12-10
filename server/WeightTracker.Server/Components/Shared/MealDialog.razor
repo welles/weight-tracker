@@ -15,10 +15,7 @@
         }
         <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
                       Immediate="true" Class="mb-3" AutoFocus="@(Meal is null)" OnKeyUp="OnKeyAsync" />
-        @* No Min/Max: the field would silently clamp a typo; the service refuses it with a message instead. *@
-        <MudNumericField T="int?" @bind-Value="_calories" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
-                         OnKeyUp="OnKeyAsync"
-                         Variant="Variant.Outlined" Immediate="true" />
+        <AmountFields @bind-Quantity="_quantity" @bind-Calories="_calories" OnKeyUp="OnKeyAsync" />
     </DialogContent>
     <DialogActions>
         @if (Meal is not null)
@@ -26,7 +23,7 @@
             <MudButton Color="Color.Error" OnClick="DeleteAsync" Disabled="_busy" Class="mr-auto">Löschen</MudButton>
         }
         <MudButton OnClick="() => Dialog.Cancel()">Abbrechen</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || _calories is null)">
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || _calories is null || _quantity is null)">
             Speichern
         </MudButton>
     </DialogActions>
@@ -41,23 +38,26 @@
     [Parameter] public DateOnly Date { get; set; }
 
     private string _title = "";
+    /// <summary>Of one piece.</summary>
     private int? _calories;
+    private int? _quantity = 1;
     private bool _busy;
 
     protected override void OnInitialized()
     {
         _title = Meal?.Title ?? "";
-        _calories = Meal?.Calories;
+        _calories = Meal?.UnitCalories;
+        _quantity = Meal?.Quantity ?? 1;
     }
 
     private async Task SaveAsync()
     {
-        if (_calories is not { } calories) return;
+        if (_calories is not { } calories || _quantity is not { } quantity) return;
         _busy = true;
         try
         {
-            if (Meal is null) await Meals.AddAsync(new MealInput(Date, _title, calories));
-            else if (await Meals.UpdateAsync(Meal.Id, new MealInput(Meal.Date, _title, calories, Meal.HealthScore, Meal.HealthReason)) is null)
+            if (Meal is null) await Meals.AddAsync(new MealInput(Date, _title, calories, Quantity: quantity));
+            else if (await Meals.UpdateAsync(Meal.Id, new MealInput(Meal.Date, _title, calories, Meal.HealthScore, Meal.HealthReason, quantity)) is null)
                 Snackbar.Add("Das Gericht gibt es nicht mehr.", Severity.Warning);
             Dialog.Close(DialogResult.Ok(true));
         }
@@ -73,7 +73,7 @@
 
     private async Task OnKeyAsync(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter" && !_busy && !string.IsNullOrWhiteSpace(_title) && _calories is not null) await SaveAsync();
+        if (e.Key == "Enter" && !_busy && !string.IsNullOrWhiteSpace(_title) && _calories is not null && _quantity is not null) await SaveAsync();
     }
 
     private async Task DeleteAsync()
@@ -92,7 +92,7 @@
 
     private async Task ConfirmAndDeleteAsync()
     {
-        var confirmed = await Dialogs.ShowMessageBoxAsync("Gericht löschen?", $"„{Meal!.Title}“ wird gelöscht.", yesText: "Löschen", cancelText: "Abbrechen");
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Gericht löschen?", $"„{Format.Pieces(Meal!.Quantity, Meal.Title)}“ wird gelöscht.", yesText: "Löschen", cancelText: "Abbrechen");
         if (confirmed != true) return;
         await Meals.DeleteAsync(Meal.Id);
         Dialog.Close(DialogResult.Ok(true));

@@ -36,6 +36,9 @@ object Format {
     /** "Montag, 8. Dezember 2026" */
     fun long(d: LocalDate): String = "${weekdays[d.dayOfWeek.value - 1]}, ${d.dayOfMonth}. ${months[d.monthValue - 1]} ${d.year}"
 
+    /** "10× Plätzchen"; a single piece without a count: "Cappuccino". */
+    fun pieces(quantity: Int, title: String): String = if (quantity > 1) "$quantity× $title" else title
+
     /** "Dezember 2026" */
     fun month(year: Int, month: Int): String = "${months[month - 1]} $year"
 

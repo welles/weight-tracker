@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SentimentDissatisfied
 import androidx.compose.material.icons.filled.SentimentNeutral
 import androidx.compose.material.icons.filled.SentimentSatisfied
@@ -23,6 +25,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -43,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.data.ApiException
+import dev.welles.weighttracker.data.MAX_QUANTITY
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -190,6 +195,49 @@ fun WholeNumberField(
         modifier = modifier,
     )
 }
+
+/**
+ * Quantity and calories of a dish: several equal pieces ("10× Plätzchen") are entered with the calories of one piece;
+ * − and + change the quantity with one tap (a second cappuccino).
+ */
+@Composable
+fun AmountFields(quantity: String, onQuantityChange: (String) -> Unit, calories: String, onCaloriesChange: (String) -> Unit) {
+    val count = parseWhole(quantity)
+    val many = count != null && count > 1
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = quantity,
+            onValueChange = { text -> onQuantityChange(text.filter(Char::isDigit).take(3)) },
+            label = { Text("Anzahl") },
+            singleLine = true,
+            textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center),
+            leadingIcon = {
+                IconButton(onClick = { onQuantityChange(((count ?: 2) - 1).coerceIn(1, MAX_QUANTITY).toString()) }, enabled = count == null || count > 1) {
+                    Icon(Icons.Default.Remove, "Eins weniger")
+                }
+            },
+            trailingIcon = {
+                IconButton(onClick = { onQuantityChange(((count ?: 0) + 1).coerceIn(1, MAX_QUANTITY).toString()) }, enabled = count == null || count < MAX_QUANTITY) {
+                    Icon(Icons.Default.Add, "Eins mehr")
+                }
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        WholeNumberField(calories, onCaloriesChange, if (many) "Kalorien je Stück" else "Kalorien", "kcal", Modifier.fillMaxWidth())
+        val kcal = parseWhole(calories)
+        if (count != null && count > 1 && kcal != null) {
+            Text(
+                "Insgesamt ${Format.number(kcal * count)} kcal",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** A valid quantity of a dish, 1 … [MAX_QUANTITY]; null otherwise. */
+fun parseQuantity(text: String): Int? = parseWhole(text)?.takeIf { it in 1..MAX_QUANTITY }
 
 /** Asks before something is deleted or saved anyway. */
 @Composable

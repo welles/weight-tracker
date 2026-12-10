@@ -173,21 +173,21 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
         }, { _weightDone.trySend(date) })
     }
 
-    /** A new dish by hand ([meal] null) on [date] or a changed one; the AI's rating stays with the dish. */
-    fun saveMeal(meal: Meal?, date: LocalDate, title: String, calories: Int) {
+    /** A new dish by hand ([meal] null) on [date] or a changed one, [calories] of one piece; the AI's rating stays with the dish. */
+    fun saveMeal(meal: Meal?, date: LocalDate, title: String, calories: Int, quantity: Int) {
         write({ _busy.value = it }, {
             if (meal == null) {
-                api.addMeal(MealInput(date, title.trim(), calories))
-                message("„${title.trim()}“ eingetragen")
+                api.addMeal(MealInput(date, title.trim(), calories, quantity = quantity))
+                message("„${Format.pieces(quantity, title.trim())}“ eingetragen")
             } else {
-                api.updateMeal(meal.id, MealInput(meal.date, title.trim(), calories, meal.healthScore, meal.healthReason))
+                api.updateMeal(meal.id, MealInput(meal.date, title.trim(), calories, meal.healthScore, meal.healthReason, quantity))
             }
         }, { _mealDone.trySend(Unit) })
     }
 
     fun deleteMeal(meal: Meal) {
         write({ _busy.value = it }, {
-            if (api.deleteMeal(meal.id)) message("„${meal.title}“ gelöscht") else message("Das Gericht gibt es nicht mehr.")
+            if (api.deleteMeal(meal.id)) message("„${Format.pieces(meal.quantity, meal.title)}“ gelöscht") else message("Das Gericht gibt es nicht mehr.")
         }, { _mealDone.trySend(Unit) })
     }
 

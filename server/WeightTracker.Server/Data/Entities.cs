@@ -20,7 +20,11 @@ public sealed class Meal
 
     public string Title { get; set; } = "";
 
+    /// <summary>Calories of one piece; the whole dish has <see cref="Quantity"/> times as many.</summary>
     public int Calories { get; set; }
+
+    /// <summary>How many equal pieces were eaten ("10× Plätzchen", "2× Cappuccino"); 1 for a dish that is not counted.</summary>
+    public int Quantity { get; set; } = 1;
 
     /// <summary>1 (bad) … 5 (optimal); null for a dish entered by hand without the AI's rating.</summary>
     public int? HealthScore { get; set; }

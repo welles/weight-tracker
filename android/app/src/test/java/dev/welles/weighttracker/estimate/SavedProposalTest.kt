@@ -17,11 +17,19 @@ class SavedProposalTest {
             correction = "ohne Butter",
             title = "Gouda-Brot",
             calories = "450",
+            quantity = "3",
         )
 
         val restored = SavedProposal.decode(SavedProposal.of(ui)!!.encode())!!.restore(EstimateUi(description = "Käsebrot"))
 
         assertEquals(ui, restored)
+    }
+
+    @Test
+    fun aProposalSavedWithoutAQuantityIsOnePiece() {
+        val old = """{"estimate":{"title":"Käsebrot","calories":400,"healthScore":3,"healthReason":"Viel Fett"},"answers":[],"answered":[],"correction":"","title":"Käsebrot","calories":"400"}"""
+
+        assertEquals("1", SavedProposal.decode(old)!!.quantity)
     }
 
     @Test

@@ -1,0 +1,28 @@
+@* Quantity and calories of a dish: several equal pieces ("10× Plätzchen") are entered with the calories of one piece. *@
+
+<div class="wt-amount">
+    @* No Max: the field would silently clamp a typo; the service refuses it with a message instead. *@
+    <MudNumericField T="int?" Value="Quantity" ValueChanged="QuantityChanged" Label="Anzahl" Min="1" Adornment="Adornment.End" AdornmentText="×"
+                     Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-quantity" />
+    <MudNumericField T="int?" Value="Calories" ValueChanged="CaloriesChanged" Label="@(Quantity > 1 ? "Kalorien je Stück" : "Kalorien")"
+                     Adornment="Adornment.End" AdornmentText="kcal" Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" />
+</div>
+@if (Quantity > 1 && Calories is { } calories)
+{
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
+        Insgesamt @Format.Number((long)calories * Quantity.Value) kcal
+    </MudText>
+}
+
+@code {
+    [Parameter] public int? Quantity { get; set; }
+
+    [Parameter] public EventCallback<int?> QuantityChanged { get; set; }
+
+    /// <summary>Of one piece.</summary>
+    [Parameter] public int? Calories { get; set; }
+
+    [Parameter] public EventCallback<int?> CaloriesChanged { get; set; }
+
+    [Parameter] public EventCallback<KeyboardEventArgs> OnKeyUp { get; set; }
+}

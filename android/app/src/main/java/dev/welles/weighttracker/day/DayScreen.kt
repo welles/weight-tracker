@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.welles.weighttracker.data.Day
 import dev.welles.weighttracker.data.Meal
+import dev.welles.weighttracker.ui.AmountFields
 import dev.welles.weighttracker.ui.ConfirmDialog
 import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.LoadContent
@@ -58,6 +59,7 @@ import dev.welles.weighttracker.ui.Smiley
 import dev.welles.weighttracker.ui.TodayButton
 import dev.welles.weighttracker.ui.WholeNumberField
 import dev.welles.weighttracker.ui.bad
+import dev.welles.weighttracker.ui.parseQuantity
 import dev.welles.weighttracker.ui.parseWhole
 import dev.welles.weighttracker.update.UpdateBanner
 import dev.welles.weighttracker.update.Updater
@@ -230,21 +232,24 @@ private fun MealRow(meal: Meal, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         MealIcon(meal.icon, meal.iconPending)
-        Text(meal.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(Format.pieces(meal.quantity, meal.title), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text("${Format.number(meal.calories)} kcal", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Smiley(meal.healthScore?.toDouble())
         if (meal.healthScore == null) Spacer(Modifier.width(24.dp))
     }
 }
 
-/** A dish: its AI rating with the reason, title and calories to correct, delete. Without [meal]: a new one by hand. */
+/** A dish: its AI rating with the reason, title, quantity and calories to correct, delete. Without [meal]: a new one by hand. */
 @Composable
 private fun MealDialog(meal: Meal?, date: LocalDate, vm: DayViewModel, onClose: () -> Unit) {
     var title by rememberSaveable { mutableStateOf(meal?.title ?: "") }
-    var calories by rememberSaveable { mutableStateOf(meal?.calories?.toString() ?: "") }
+    // Of one piece.
+    var calories by rememberSaveable { mutableStateOf(meal?.unitCalories?.toString() ?: "") }
+    var quantity by rememberSaveable { mutableStateOf((meal?.quantity ?: 1).toString()) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val busy by vm.busy.collectAsStateWithLifecycle()
     val kcal = parseWhole(calories)
+    val count = parseQuantity(quantity)
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (meal == null) "Gericht eintragen" else "Gericht") },
@@ -259,13 +264,13 @@ private fun MealDialog(meal: Meal?, date: LocalDate, vm: DayViewModel, onClose: 
                 OutlinedTextField(
                     title, { title = it.take(TITLE_LENGTH) }, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                WholeNumberField(calories, { calories = it }, "Kalorien", "kcal", Modifier.fillMaxWidth())
+                AmountFields(quantity, { quantity = it }, calories, { calories = it })
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { kcal?.let { vm.saveMeal(meal, date, title, it) } },
-                enabled = !busy && title.isNotBlank() && kcal != null,
+                onClick = { if (kcal != null && count != null) vm.saveMeal(meal, date, title, kcal, count) },
+                enabled = !busy && title.isNotBlank() && kcal != null && count != null,
             ) { Text("Speichern") }
         },
         dismissButton = {
@@ -278,6 +283,6 @@ private fun MealDialog(meal: Meal?, date: LocalDate, vm: DayViewModel, onClose: 
         },
     )
     if (confirmDelete && meal != null) {
-        ConfirmDialog("Gericht löschen?", "„${meal.title}“ wird gelöscht.", "Löschen", onConfirm = { vm.deleteMeal(meal) }, onDismiss = { confirmDelete = false })
+        ConfirmDialog("Gericht löschen?", "„${Format.pieces(meal.quantity, meal.title)}“ wird gelöscht.", "Löschen", onConfirm = { vm.deleteMeal(meal) }, onDismiss = { confirmDelete = false })
     }
 }

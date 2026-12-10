@@ -49,9 +49,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.welles.weighttracker.ui.AmountFields
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.Smiley
-import dev.welles.weighttracker.ui.WholeNumberField
 
 /** The AI flow as its own screen (camera and gallery need room); [onSaved] gets the saved dish's title. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -161,7 +161,7 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                         Text(estimate.healthReason, style = MaterialTheme.typography.bodyMedium)
                     }
                     OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    WholeNumberField(ui.calories, vm::setCalories, "Kalorien", "kcal", Modifier.fillMaxWidth())
+                    AmountFields(ui.quantity, vm::setQuantity, ui.calories, vm::setCalories)
                     if (estimate.basis.isNotBlank()) {
                         Text(estimate.basis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

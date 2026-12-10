@@ -86,6 +86,37 @@ public sealed class MealTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_dish_of_several_pieces_counts_all_of_them()
+    {
+        var cookies = await (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(Today, "Plätzchen", 50, 3, "Zucker", Quantity: 10)))
+            .ReadAsync<MealDto>();
+        Assert.Equal(new MealDto(cookies.Id, Today, "Plätzchen", 500, 3, "Zucker", Quantity: 10), cookies);
+        Assert.Equal(50, cookies.UnitCalories);
+        var cappuccino = await AddAsync(Today, "Cappuccino", 85, 3, "Milch");
+        Assert.Equal((1, 85, 85), (cappuccino.Quantity, cappuccino.UnitCalories, cappuccino.Calories));
+
+        // A second one: only the quantity goes up.
+        var two = await (await _http.PutAsJsonAsync($"/api/v1/meals/{cappuccino.Id}", new MealInput(Today, "Cappuccino", 85, Quantity: 2)))
+            .ReadAsync<MealDto>();
+        Assert.Equal(new MealDto(cappuccino.Id, Today, "Cappuccino", 170, 3, "Milch", Quantity: 2), two);
+
+        Assert.Equal(670, (await DayAsync(Today)).TotalCalories);
+        var calendar = await (await _http.GetAsync($"/api/v1/calendar/{Today.Year}/{Today.Month}")).ReadAsync<CalendarDto>();
+        Assert.Equal(670, calendar.Days.Single(d => d.Date == Today).TotalCalories);
+        var week = await (await _http.GetAsync($"/api/v1/weeks?count=1&to={D(Today)}")).ReadAsync<List<WeekDto>>();
+        Assert.Equal(670, week.Single().AverageCalories);
+    }
+
+    [Theory]
+    [InlineData(0, 50)]
+    [InlineData(-1, 50)]
+    [InlineData(101, 1)]
+    [InlineData(10, 2001)]
+    public async Task Invalid_quantities_are_refused(int quantity, int calories) =>
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await _http.PostAsJsonAsync("/api/v1/meals", new { date = D(Today), title = "Plätzchen", calories, quantity })).StatusCode);
+
+    [Fact]
     public async Task A_reason_without_a_score_is_dropped()
     {
         var meal = await AddAsync(Today, "Brot", 200, null, "Begründung");

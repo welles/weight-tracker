@@ -21,8 +21,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.ToTable("Meals");
             e.Property(m => m.Title).HasMaxLength(Limits.TitleLength);
-            e.Property(m => m.HealthReason).HasMaxLength(Limits.ReasonLength);
-            e.HasIndex(m => m.Date);
+            e.Property(m => m.HealthReason).HasMaxLength(Limits.ReasonLength);            e.HasIndex(m => m.Date);
         });
         b.Entity<UserSettings>(e =>
         {
@@ -44,7 +43,9 @@ public static class Limits
     public const int MaxRangeDays = 3660;
     public const int MinKg = 20;
     public const int MaxKg = 400;
+    /// <summary>The most calories of one dish, all its pieces together.</summary>
     public const int MaxCalories = 20_000;
+    public const int MaxQuantity = 100;
     public const int MinCalorieGoal = 500;
     public const int MaxCalorieGoal = 10_000;
 }
