@@ -23,10 +23,10 @@ public static class Prompts
         man es natürlicherweise misst. „calories“ gilt immer für die ganze gegessene Menge.
         - Einzeln gezählte, gleiche Stücke: die Anzahl ohne Einheit („10 Plätzchen“: quantity 10, unit "").
         - Mengen mit Einheit: „0,5 l Mezzo Mix“: quantity 0.5, unit "l"; „200 g Nudeln“: 200, "g";
-          „eine Packung Gummibärchen“: 1, "Packung"; „2 Scheiben Brot“: 2, "Scheiben".
+          „eine Packung Gummibärchen“: 1, "Packung"; „2 Scheiben Brot“: 2, "Scheibe".
         - Ein einzelnes Gericht oder Getränk ohne Mengenangabe („Cappuccino“, „Spaghetti Carbonara“) und
           verschiedene Dinge zusammen („Brötchen mit Kaffee“): quantity 1, unit "".
-        Der Titel nennt die Menge nicht (z. B. „Mezzo Mix“, nicht „0,5 l Mezzo Mix“), die Einheit ist kurz.
+        Der Titel nennt die Menge nicht (z. B. „Mezzo Mix“, nicht „0,5 l Mezzo Mix“), die Einheit ist kurz und steht im Singular („Scheibe“, „Packung“).
 
         Rückfragen: Stelle höchstens zwei kurze, gezielte Fragen und nur dann, wenn die Antwort die Schätzung deutlich
         verbessern würde (z. B. Portionsgröße, Zubereitungsart, ob mit Soße). Frage nichts, was sich aus Beschreibung,
@@ -132,8 +132,8 @@ public static class Prompts
         var questions = final ? [] : (a.Questions ?? []).Where(q => !string.IsNullOrWhiteSpace(q)).Select(q => Clip(q.Trim(), 300))
             .Take(EstimateValidation.MaxQuestions).ToList();
         // A nonsensical amount is read as one piece; the calories are always those of the whole dish.
-        var measured = a.Quantity is { } q && !double.IsNaN(q) && Math.Round(q, Data.Limits.QuantityDecimals) > 0 && q <= Data.Limits.MaxQuantity;
-        var quantity = measured ? Math.Round(a.Quantity!.Value, Data.Limits.QuantityDecimals) : 1;
+        var measured = a.Quantity is { } q && !double.IsNaN(q) && Math.Round(q, Data.Limits.QuantityDecimals, MidpointRounding.AwayFromZero) > 0 && q <= Data.Limits.MaxQuantity;
+        var quantity = measured ? Math.Round(a.Quantity!.Value, Data.Limits.QuantityDecimals, MidpointRounding.AwayFromZero) : 1;
         // Control characters (a tab, a newline) would be refused when the dish is saved, invisibly in the one-line field.
         var cleanUnit = new string((a.Unit ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
         var unit = measured && cleanUnit.Length > 0 ? Clip(cleanUnit, Data.Limits.UnitLength).Trim() : null;

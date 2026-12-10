@@ -168,8 +168,8 @@ public sealed class MealService(
         if (input.Title.Trim().Length > Limits.TitleLength) throw new ValidationException($"Der Titel darf höchstens {Limits.TitleLength} Zeichen haben.");
         if (input.Calories is < 0 or > Limits.MaxCalories)
             throw new ValidationException($"Die Kalorien müssen zwischen 0 und {Limits.MaxCalories} liegen.");
-        if (input.Quantity is { } q && (double.IsNaN(q) || Math.Round(q, Limits.QuantityDecimals) <= 0 || q > Limits.MaxQuantity))
-            throw new ValidationException($"Die Menge muss größer als 0 und höchstens {Limits.MaxQuantity} sein.");
+        if (input.Quantity is { } q && (double.IsNaN(q) || Math.Round(q, Limits.QuantityDecimals, MidpointRounding.AwayFromZero) <= 0 || q > Limits.MaxQuantity))
+            throw new ValidationException($"Die Menge muss größer als 0 und höchstens {Limits.MaxQuantity.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))} sein.");
         if (input.Quantity is not null && input.Unit?.Trim() is { } unit)
         {
             if (unit.Length > Limits.UnitLength) throw new ValidationException($"Die Einheit darf höchstens {Limits.UnitLength} Zeichen haben.");
@@ -189,7 +189,7 @@ public sealed class MealService(
         // Without an amount (an app from before amounts) a dish keeps its own; a new one is 1 piece.
         if (input.Quantity is { } quantity)
         {
-            meal.Quantity = Math.Round(quantity, Limits.QuantityDecimals);
+            meal.Quantity = Math.Round(quantity, Limits.QuantityDecimals, MidpointRounding.AwayFromZero);
             meal.Unit = string.IsNullOrWhiteSpace(input.Unit) ? null : input.Unit.Trim();
         }
         meal.HealthScore = input.HealthScore;

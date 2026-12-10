@@ -11,6 +11,7 @@ public sealed class AmountTests
     [InlineData("1.000", 1.0)]
     [InlineData("0,1249", 0.125)]
     [InlineData(",5", 0.5)]
+    [InlineData("0,0005", 0.001)]
     [InlineData("", null)]
     [InlineData("1,5,0", null)]
     [InlineData("-1", null)]
