@@ -62,9 +62,9 @@ public sealed class ClaudeIconDrawer(IOptions<AiOptions> options) : IIconDrawer
 
     private readonly AiOptions _options = options.Value;
 
-    // In the background, nobody waits: the SDK may retry and take its time.
+    // No retries by the SDK (it would also retry a timeout, paid again): the painter tries again on a later pass, after a pause.
     private readonly Lazy<AnthropicClient> _client = new(() =>
-        new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = TimeSpan.FromSeconds(120), MaxRetries = 2 });
+        new AnthropicClient { ApiKey = options.Value.ApiKey, Timeout = TimeSpan.FromSeconds(120), MaxRetries = 0 });
 
     public bool Available => !string.IsNullOrWhiteSpace(_options.ApiKey);
 
@@ -108,6 +108,11 @@ public sealed class MealIconPainter(
     /// <summary>A title the model cannot draw is not paid for over and over.</summary>
     public const int MaxAttempts = 4;
 
+    /// <summary>After the AI failed to answer (outage, rate limit, bad key): no drawing for this long, twice as long each time, at most <see cref="MaxPause"/>.</summary>
+    public static readonly TimeSpan OutagePause = TimeSpan.FromMinutes(10);
+
+    public static readonly TimeSpan MaxPause = TimeSpan.FromHours(6);
+
     /// <summary>Drawings (also failed ones) per UTC day: a bug must never burn money.</summary>
     public int PerDay { get; } = Math.Max(0, options.Value.IconsPerDay);
 
@@ -120,15 +125,21 @@ public sealed class MealIconPainter(
     /// <summary>The title being drawn right now (<see cref="Key"/>), else null.</summary>
     private volatile string? _drawing;
 
+    /// <summary>No drawing before this time (after the AI failed to answer); the pause that follows the next failure.</summary>
+    private DateTimeOffset _pausedUntil;
+    private TimeSpan _nextPause = OutagePause;
+
     /// <summary>
     /// Whether a dish with this title and no icon gets one soon (the clients show a placeholder that breathes): there is
-    /// AI, today's drawings are not used up, and the title is neither waiting after a failed drawing nor given up.
+    /// AI and it answers (no pause after an outage), today's drawings are not used up, and the title is neither waiting
+    /// after a failed drawing nor given up.
     /// </summary>
     public bool WillDraw(string title)
     {
         if (!drawer.Available || PerDay == 0) return false;
         var key = Key(title);
         if (_drawing == key) return true;
+        if (time.GetUtcNow() < _pausedUntil) return false;
         var drawn = _day == DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime) ? _drawnToday : 0;
         return drawn < PerDay && !Waiting(key, time.GetUtcNow());
     }
@@ -148,7 +159,7 @@ public sealed class MealIconPainter(
             while ((await MissingAsync(ct)).FirstOrDefault(m => !tried.Contains(m.Key)) is { Key: not null } next)
             {
                 tried.Add(next.Key);
-                if (!drawer.Available || !TryStartDrawing()) break;
+                if (!drawer.Available || time.GetUtcNow() < _pausedUntil || !TryStartDrawing()) break;
                 string? icon;
                 _drawing = next.Key;
                 try
@@ -157,15 +168,23 @@ public sealed class MealIconPainter(
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested)
                 {
-                    // Outage, rate limit, bad key: not the dish's fault. Tried again on the next pass.
-                    log.LogWarning(e, "Drawing a dish icon failed");
+                    // Outage, rate limit, bad key: not the dish's fault, but no drawing for a while (each try may be paid).
+                    // A timeout may well be the dish's (the model got lost in it): it also counts as a failed drawing.
+                    Pause(e);
+                    if (IsTimeout(e)) Failed(next.Key);
+                    changes.Notify(); // the placeholders stop breathing
                     break;
                 }
                 finally
                 {
                     _drawing = null;
                 }
-                if (icon is null) Failed(next.Key);
+                _nextPause = OutagePause; // it answered
+                if (icon is null)
+                {
+                    Failed(next.Key);
+                    changes.Notify(); // its placeholder stops breathing
+                }
                 else
                 {
                     _failed.TryRemove(next.Key, out _);
@@ -247,6 +266,16 @@ public sealed class MealIconPainter(
         }
         return count;
     }
+
+    private void Pause(Exception e)
+    {
+        _pausedUntil = time.GetUtcNow() + _nextPause;
+        log.LogWarning(e, "Drawing a dish icon failed; no drawing for {Pause}", _nextPause);
+        _nextPause = TimeSpan.FromTicks(Math.Min(_nextPause.Ticks * 2, MaxPause.Ticks));
+    }
+
+    private static bool IsTimeout(Exception e) =>
+        e is OperationCanceledException or TimeoutException || e.InnerException is TimeoutException or OperationCanceledException;
 
     /// <summary>After a failed drawing: <see cref="RetryAfter"/>, then twice as long each time, and after <see cref="MaxAttempts"/> no more.</summary>
     private bool Waiting(string key, DateTimeOffset now) =>

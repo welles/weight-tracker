@@ -84,7 +84,12 @@ public sealed class MealService(
         var meal = await ctx.Meals.FindAsync([id], ct);
         if (meal is null) return null;
         // A new title gets a new icon (drawn by the painter); a corrected spelling or case keeps it.
-        if (Ai.MealIconPainter.Key(input.Title) != Ai.MealIconPainter.Key(meal.Title)) meal.Icon = null;
+        // Written even if it reads null: the painter may have stored the old title's icon since the dish was read.
+        if (Ai.MealIconPainter.Key(input.Title) != Ai.MealIconPainter.Key(meal.Title))
+        {
+            meal.Icon = null;
+            ctx.Entry(meal).Property(m => m.Icon).IsModified = true;
+        }
         // Keep the AI's rating when the edit carries none (e.g. only the title or calories were corrected).
         Apply(input.HealthScore is null ? input with { HealthScore = meal.HealthScore, HealthReason = meal.HealthReason } : input, meal);
         await ctx.SaveChangesAsync(ct);
