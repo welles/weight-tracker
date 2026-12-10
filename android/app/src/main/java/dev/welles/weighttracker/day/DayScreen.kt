@@ -84,7 +84,7 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
     }
     LifecycleResumeEffect(vm) {
         vm.refresh()
-        onPauseOrDispose {}
+        onPauseOrDispose { vm.leave() }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
