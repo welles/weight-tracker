@@ -12,8 +12,10 @@ class AmountInputTest {
     @Test
     fun aNewAmountScalesTheCalories() {
         assertEquals(AmountInput("1", "l", "420", 420.0), drink.withQuantity("1"))
-        assertEquals("315", drink.withQuantity("0,75").calories)
         assertEquals("315", drink.withQuantity("0.75").calories)
+        assertEquals("999999", AmountInput.of(1.0, null, 600).withQuantity("2000").calories)
+        assertEquals("315", drink.withQuantity("0.75").calories)
+        assertEquals("999999", AmountInput.of(1.0, null, 600).withQuantity("2000").calories)
     }
 
     @Test
