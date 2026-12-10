@@ -37,8 +37,9 @@ public sealed class WebAppTests : IAsyncLifetime
     public async Task A_past_day_or_month_links_back_to_today(string path, string link)
     {
         var html = await _http.GetStringAsync(path);
-        Assert.Contains(link, html);
-        Assert.Contains("wt-today", html);
+        // The button's own anchor: href="/" alone is also the page's <base>, and the menu links to the calendar.
+        var anchor = Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<a\\b[^>]*>"), a => a.Value.Contains("wt-today"));
+        Assert.Contains(link, anchor.Value);
     }
 
     [Theory]
