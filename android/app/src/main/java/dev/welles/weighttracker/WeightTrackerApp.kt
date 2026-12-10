@@ -87,6 +87,8 @@ class AppContainer(app: Application) {
     /** Saves a tested connection and switches to it. */
     suspend fun connect(config: ServerConfig, meta: Meta) {
         credentials.save(config)
+        // A meal reminder tapped for the old server is not carried over to the new one.
+        addMeal.value = false
         _config.value = config
         _meta.value = meta
         updater.offer(meta.app)

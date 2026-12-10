@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
     /** A notification was tapped: show today, or enter a dish for today. */
     private fun openToday(intent: Intent) {
         val container = (application as WeightTrackerApp).container
+        // Reopened from the recent apps with the notification's intent: that tap was handled back then.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.getBooleanExtra(EXTRA_OPEN_TODAY, false)) container.openToday.value = true
         if (intent.getBooleanExtra(EXTRA_ADD_MEAL, false)) {
             // Its action button does not take it away by itself, unlike a tap on the notification.
