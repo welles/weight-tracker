@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -124,7 +125,8 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
                 // Another day is shown by now, or the dish was deleted elsewhere meanwhile: closed for good, so that it
                 // does not pop up later on its own.
                 if (openMealDate == day.date.toString() && (id == 0 || meal != null)) {
-                    MealDialog(meal, day.date, vm, onClose = { openMeal = null })
+                    // Keyed: a new dish opened over an open one (from the meal reminder) starts with empty fields.
+                    key(id) { MealDialog(meal, day.date, vm, onClose = { openMeal = null }) }
                 } else {
                     LaunchedEffect(Unit) { openMeal = null }
                 }

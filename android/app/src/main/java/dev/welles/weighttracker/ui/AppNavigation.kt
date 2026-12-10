@@ -89,7 +89,13 @@ fun AppNavigation(container: AppContainer) {
         current == null -> SetupScreen(container, onDone = { resetup = false })
         resetup -> SetupScreen(container, onDone = { resetup = false }, onCancel = { resetup = false })
         // A new connection starts the tabs afresh: nothing of the old server stays on screen.
-        else -> key(current) { MainScreen(container, current.url, onResetup = { resetup = true }) }
+        else -> key(current) {
+            MainScreen(container, current.url, onResetup = {
+                // A meal reminder tapped meanwhile is not to open the entry after the setup, out of the blue.
+                container.addMeal.value = false
+                resetup = true
+            })
+        }
     }
 }
 
@@ -123,17 +129,23 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
             if (!addMeal) return@collect
             container.addMeal.value = false
             val today = LocalDate.now()
+            fun estimateOfToday() = nav.currentBackStackEntry?.takeIf { it.destination.route == Routes.ESTIMATE }
+                ?.arguments?.getString("date") == today.toString()
+            // An estimate of today under way is just that: it stays as it is.
+            if (estimateOfToday()) return@collect
             dayVm.show(today)
             nav.selectTab(Routes.DAY)
+            // The tab may come back with an estimate on it: one of today stays, one of another day gives way.
+            if (estimateOfToday()) return@collect
+            if (nav.currentDestination?.route == Routes.ESTIMATE) nav.popBackStack()
             // Right after a cold start the server may not have said yet whether the AI is there.
             val meta = container.meta.value ?: withTimeoutOrNull(META_WAIT) { container.meta.first { it != null } }
+            // Moved on to elsewhere meanwhile: nothing pops up there, or later out of the blue.
+            if (nav.currentDestination?.route != Routes.DAY) return@collect
             if (meta?.ai == true) {
-                // An estimate restored with the tab: one of today stays, one of another day gives way.
-                val open = nav.currentBackStackEntry?.takeIf { it.destination.route == Routes.ESTIMATE }
-                if (open?.arguments?.getString("date") != today.toString()) {
-                    if (open != null) nav.popBackStack()
-                    nav.navigate("estimate/$today")
-                }
+                // A dish dialog still open would come back once the estimate is closed.
+                dayVm.closeMealDialog()
+                nav.navigate("estimate/$today")
             } else dayVm.addMealToday()
         }
     }
