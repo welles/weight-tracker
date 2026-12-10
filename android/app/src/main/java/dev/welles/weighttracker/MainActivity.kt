@@ -94,13 +94,16 @@ class MainActivity : ComponentActivity() {
         container.scope.launch { container.notifications.refreshCalories() }
     }
 
-    /** A notification was tapped: show today. */
+    /** A notification was tapped: show today, or enter a dish for today. */
     private fun openToday(intent: Intent) {
-        if (intent.getBooleanExtra(EXTRA_OPEN_TODAY, false)) (application as WeightTrackerApp).container.openToday.value = true
+        val container = (application as WeightTrackerApp).container
+        if (intent.getBooleanExtra(EXTRA_OPEN_TODAY, false)) container.openToday.value = true
+        if (intent.getBooleanExtra(EXTRA_ADD_MEAL, false)) container.addMeal.value = true
     }
 
     companion object {
         const val EXTRA_OPEN_TODAY = "open_today"
+        const val EXTRA_ADD_MEAL = "add_meal"
         private const val CONNECTION = "connection"
         private const val NO_CONNECTION = ""
     }

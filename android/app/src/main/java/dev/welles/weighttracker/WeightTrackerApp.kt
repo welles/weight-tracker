@@ -57,6 +57,9 @@ class AppContainer(app: Application) {
     /** A notification asked to show today's day; the main screen does and resets it. */
     val openToday = MutableStateFlow(false)
 
+    /** The meal reminder asked to enter a dish for today; the main screen does and resets it. */
+    val addMeal = MutableStateFlow(false)
+
     init {
         scope.launch {
             _config.value = credentials.load()

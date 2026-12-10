@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -186,33 +191,61 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
         container.scope.launch { notifications.setCalories(enabled) }
     }
 
+    fun setMeals(enabled: Boolean) {
+        container.scope.launch { notifications.setMeals(enabled) }
+    }
+
+    /** Puts [time] in place of the meal time at [index], or adds it with a null [index]. */
+    fun setMealTime(index: Int?, time: LocalTime) {
+        val times = notificationPrefs.value?.mealTimes ?: return
+        val changed = if (index == null || index !in times.indices) times + time else times.toMutableList().also { it[index] = time }
+        container.scope.launch { notifications.setMealTimes(changed) }
+    }
+
+    fun removeMealTime(index: Int) {
+        val times = notificationPrefs.value?.mealTimes ?: return
+        if (index !in times.indices) return
+        container.scope.launch { notifications.setMealTimes(times.filterIndexed { i, _ -> i != index }) }
+    }
+
     fun notificationsDenied() =
         message("Ohne die Erlaubnis für Benachrichtigungen geht das nicht. Sie lässt sich in den Android-Einstellungen der App erteilen.")
 }
 
-private enum class NotificationFeature { Reminder, Calories }
+private enum class NotificationFeature { Reminder, Meals, Calories }
 
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-/** The morning reminder and the persistent calories; switching one on asks for the permission to notify. */
+/** Which time the picker is open for: the morning reminder, a new meal time, or the meal time at that index (≥ 0). */
+private const val PICK_REMINDER = -1
+private const val PICK_NEW_MEAL = -2
+
+/** The morning reminder, the meal reminders and the persistent calories; switching one on asks for the permission to notify. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotificationsCard(vm: SettingsViewModel) {
     val prefs by vm.notificationPrefs.collectAsStateWithLifecycle()
     var asking by rememberSaveable { mutableStateOf<NotificationFeature?>(null) }
-    var pickTime by rememberSaveable { mutableStateOf(false) }
+    var pickTime by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    fun turnOn(feature: NotificationFeature) = when (feature) {
+        NotificationFeature.Reminder -> vm.setReminder(true)
+        NotificationFeature.Meals -> vm.setMeals(true)
+        NotificationFeature.Calories -> vm.setCalories(true)
+    }
+
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val feature = asking
         when {
             !granted -> vm.notificationsDenied()
-            asking == NotificationFeature.Reminder -> vm.setReminder(true)
-            asking == NotificationFeature.Calories -> vm.setCalories(true)
+            feature != null -> turnOn(feature)
         }
         asking = null
     }
 
     fun enable(feature: NotificationFeature) {
         if (vm.notificationsPermitted()) {
-            if (feature == NotificationFeature.Reminder) vm.setReminder(true) else vm.setCalories(true)
+            turnOn(feature)
         } else {
             asking = feature
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -230,7 +263,34 @@ private fun NotificationsCard(vm: SettingsViewModel) {
         if (p.reminder) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Uhrzeit", Modifier.weight(1f))
-                TextButton(onClick = { pickTime = true }) { Text(p.reminderTime.format(timeFormat)) }
+                TextButton(onClick = { pickTime = PICK_REMINDER }) { Text(p.reminderTime.format(timeFormat)) }
+            }
+        }
+        SwitchRow(
+            "Erinnerung an Gerichte",
+            "Erinnert zu jeder der Uhrzeiten daran, die Gerichte einzutragen. Ein Tippen darauf öffnet das Eintragen.",
+            p.meals,
+            Modifier.padding(top = 12.dp),
+        ) { if (it) enable(NotificationFeature.Meals) else vm.setMeals(false) }
+        if (p.meals) {
+            if (p.mealTimes.isEmpty()) {
+                Text(
+                    "Keine Uhrzeiten: Es kommt keine Erinnerung.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            p.mealTimes.forEachIndexed { i, time ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { pickTime = i }) { Text(time.format(timeFormat)) }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { vm.removeMealTime(i) }) { Icon(Icons.Outlined.Delete, "${time.format(timeFormat)} entfernen") }
+                }
+            }
+            TextButton(onClick = { pickTime = PICK_NEW_MEAL }) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Text("Uhrzeit hinzufügen", Modifier.padding(start = 8.dp))
             }
         }
         SwitchRow(
@@ -240,19 +300,34 @@ private fun NotificationsCard(vm: SettingsViewModel) {
             Modifier.padding(top = 12.dp),
         ) { if (it) enable(NotificationFeature.Calories) else vm.setCalories(false) }
 
-        if (pickTime) {
-            val state = rememberTimePickerState(p.reminderTime.hour, p.reminderTime.minute, is24Hour = true)
+        pickTime?.let { target ->
+            val initial = when (target) {
+                PICK_REMINDER -> p.reminderTime
+                PICK_NEW_MEAL -> LocalTime.of(12, 0)
+                else -> p.mealTimes.getOrNull(target)
+            }
+            // The meal time was removed meanwhile.
+            if (initial == null) {
+                LaunchedEffect(Unit) { pickTime = null }
+                return@let
+            }
+            val state = rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
             AlertDialog(
-                onDismissRequest = { pickTime = false },
-                title = { Text("Uhrzeit der Erinnerung") },
+                onDismissRequest = { pickTime = null },
+                title = { Text(if (target == PICK_REMINDER) "Uhrzeit der Erinnerung" else "Erinnerung an Gerichte") },
                 text = { TimePicker(state) },
                 confirmButton = {
                     TextButton(onClick = {
-                        vm.setReminderTime(LocalTime.of(state.hour, state.minute))
-                        pickTime = false
+                        val time = LocalTime.of(state.hour, state.minute)
+                        when (target) {
+                            PICK_REMINDER -> vm.setReminderTime(time)
+                            PICK_NEW_MEAL -> vm.setMealTime(null, time)
+                            else -> vm.setMealTime(target, time)
+                        }
+                        pickTime = null
                     }) { Text("OK") }
                 },
-                dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Abbrechen") } },
+                dismissButton = { TextButton(onClick = { pickTime = null }) { Text("Abbrechen") } },
             )
         }
     }

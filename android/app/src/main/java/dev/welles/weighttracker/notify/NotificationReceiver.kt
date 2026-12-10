@@ -30,6 +30,7 @@ class NotificationReceiver : BroadcastReceiver() {
         when (intent.action) {
             Notifications.ACTION_REMINDER_ALARM -> alarm(context, intent, Notifications.Alarm.Reminder)
             Notifications.ACTION_MIDNIGHT_ALARM -> alarm(context, intent, Notifications.Alarm.Midnight)
+            Notifications.ACTION_MEAL_ALARM -> alarm(context, intent, Notifications.Alarm.Meal)
             Notifications.ACTION_ENTER_WEIGHT -> {
                 // Without a readable day the answer still counts for today (and ends the reply's spinner).
                 val date = intent.getStringExtra(Notifications.EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
