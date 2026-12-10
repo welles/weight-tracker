@@ -36,6 +36,9 @@ namespace WeightTracker.Server.Data.Migrations
                     b.Property<int?>("HealthScore")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Icon")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)

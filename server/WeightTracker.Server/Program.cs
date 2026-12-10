@@ -32,6 +32,10 @@ builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions
 builder.Services.AddSingleton<IMealEstimator>(sp => new ClaudeEstimator(
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>(), sp.GetRequiredService<ILogger<ClaudeEstimator>>(),
     sp.GetRequiredService<TimeProvider>()));
+// Icons of the dishes, drawn in the background like the notes app's icons.
+builder.Services.AddSingleton<IIconDrawer, ClaudeIconDrawer>();
+builder.Services.AddSingleton<MealIconPainter>();
+builder.Services.AddHostedService<MealIconService>();
 builder.Services.AddSingleton<DeviceTokens>();
 builder.Services.AddSingleton<AndroidApp>();
 builder.Services.AddCloudflareAccess(builder.Configuration);

@@ -85,6 +85,12 @@ html, body { margin: 0; }
 .wt-day-weight { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-height: 40px; }
 .wt-weight-input { max-width: 110px; margin-top: 0 !important; }
 .wt-meal { gap: 12px; }
+/* The AI's icon of the dish (an SVG shown as an image: no scripts, nothing loaded); an empty space until it is drawn. */
+.wt-meal-icon { width: 28px; height: 28px; flex: none; }
+/* Still being drawn: a rounded field that breathes, like the notes app's placeholders. */
+.wt-meal-icon-pending { border-radius: 28%; background: var(--mud-palette-lines-default); animation: wt-breathe 0.8s ease-in-out infinite alternate; }
+@keyframes wt-breathe { from { opacity: 1; } to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .wt-meal-icon-pending { animation: none; opacity: 0.6; } }
 .wt-meal-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-meal-score { width: 28px; display: flex; justify-content: center; }
 .wt-actions { display: flex; justify-content: center; gap: 8px; margin: 8px 0 24px; }

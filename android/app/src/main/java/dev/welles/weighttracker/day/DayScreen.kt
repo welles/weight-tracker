@@ -51,6 +51,7 @@ import dev.welles.weighttracker.data.Meal
 import dev.welles.weighttracker.ui.ConfirmDialog
 import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.LoadContent
+import dev.welles.weighttracker.ui.MealIcon
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.SectionCard
 import dev.welles.weighttracker.ui.Smiley
@@ -226,6 +227,7 @@ private fun MealRow(meal: Meal, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        MealIcon(meal.icon, meal.iconPending)
         Text(meal.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text("${Format.number(meal.calories)} kcal", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Smiley(meal.healthScore?.toDouble())
