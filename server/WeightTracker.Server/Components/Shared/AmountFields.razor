@@ -5,17 +5,17 @@
 <div class="wt-amount">
     <div class="wt-quantity">
         <MudIconButton Icon="@Icons.Material.Filled.Remove" Size="Size.Small" aria-label="Eins weniger" OnClick="LessAsync"
-                       Disabled="@(Number() is <= 1.0)" />
+                       Disabled="@(_input.Number is <= 1.0)" />
         @* Text, read by Amount.Parse: a numeric field in German would take "0.5" for 5 (a point groups thousands there). *@
-        <MudTextField T="string" Value="_text" ValueChanged="OnQuantityAsync" Label="Menge" InputMode="@(InputMode.@decimal)" MaxLength="10"
-                      Error="@(Quantity is null)" Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" />
+        <MudTextField T="string" Value="_input.Text" ValueChanged="OnQuantityAsync" Label="Menge" InputMode="@(InputMode.@decimal)" MaxLength="10"
+                      Error="@(_input.Quantity is null)" Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" />
         <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" aria-label="Eins mehr" OnClick="MoreAsync"
-                       Disabled="@(Number() >= WeightTracker.Server.Data.Limits.MaxQuantity)" />
+                       Disabled="@(_input.Number >= WeightTracker.Server.Data.Limits.MaxQuantity)" />
     </div>
     <MudTextField T="string" Value="Unit" ValueChanged="UnitChanged" Label="Einheit" Placeholder="Stück" MaxLength="WeightTracker.Server.Data.Limits.UnitLength"
                   Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-unit" />
 </div>
-<MudNumericField T="int?" Value="Calories" ValueChanged="OnCaloriesAsync" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
+<MudNumericField T="int?" Value="_input.Calories" ValueChanged="OnCaloriesAsync" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
                  Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="mt-3" />
 @if (Rate() is { } rate)
 {
@@ -39,79 +39,44 @@
 
     [Parameter] public EventCallback<KeyboardEventArgs> OnKeyUp { get; set; }
 
-    // Calories per unit: kept while the amount is typed ("0" on the way to "0,5" must not lose it). None after calories
-    // typed without a valid amount: they then stay as typed until they are typed again.
-    private double? _rate;
-    // The amount as typed ("0," on the way to "0,5").
-    private string _text = "";
-    private (double?, int?) _seen = (double.NaN, null);
-    // While this component reports its own values, the parent may render in between with only some of them.
-    private bool _reporting;
+    // The amount as typed, with its rate (see AmountInput). Made once: a new dish or proposal gets a new component (@key).
+    private AmountInput _input = null!;
 
-    protected override void OnParametersSet()
+    protected override void OnInitialized() => _input = AmountInput.Of(Quantity, Calories);
+
+    private Task OnQuantityAsync(string? text)
     {
-        // A new dish or proposal from outside: its own rate and amount.
-        if (!_reporting && _seen != (Quantity, Calories))
-        {
-            _rate = Quantity > 0 && Calories is { } c ? c / Quantity.Value : null;
-            _text = Quantity is { } q ? Amount.Number(q) : "";
-        }
-        _seen = (Quantity, Calories);
+        _input.SetText(text);
+        return ReportAsync(quantityChanged: true);
     }
 
-    private async Task OnQuantityAsync(string? text)
+    private Task OnCaloriesAsync(int? calories)
     {
-        _text = text ?? "";
-        var quantity = Amount.Parse(_text) is { } q && q > 0 && q <= WeightTracker.Server.Data.Limits.MaxQuantity ? q : (double?)null;
-        Quantity = quantity;
-        if (quantity is { } amount && _rate is { } rate) Calories = (int)Math.Round(Math.Min(rate * amount, int.MaxValue));
-        await ReportAsync(quantityChanged: true);
+        _input.SetCalories(calories);
+        return ReportAsync(quantityChanged: false);
     }
 
-    private async Task OnCaloriesAsync(int? calories)
+    private Task MoreAsync()
     {
-        Calories = calories;
-        // Typed calories rescale the rate only if the dish had one (a saved dish, a proposal): in a new dish they are the
-        // whole amount however it is typed afterwards ("300" kcal, then "200" g is not 60.000 kcal). Typed without a
-        // valid amount, they drop it: the next amount must not overwrite them with it.
-        if (calories is { } c) _rate = _rate is not null && Quantity > 0 ? c / Quantity.Value : null;
-        await ReportAsync(quantityChanged: false);
+        _input.More();
+        return ReportAsync(quantityChanged: true);
     }
 
-    /// <summary>The number typed, valid or not (e.g. too large); null if it is no number.</summary>
-    private double? Number() => Amount.Parse(_text);
-
-    /// <summary>One more (a second cappuccino): the next whole number, within 1 … the limit.</summary>
-    private Task MoreAsync() => StepAsync(Math.Clamp(Math.Floor(Number() ?? 0) + 1, 1, WeightTracker.Server.Data.Limits.MaxQuantity));
-
-    /// <summary>One less, down to 1; from a too large number to the limit.</summary>
-    private Task LessAsync() => StepAsync(Math.Clamp(Math.Ceiling(Number() ?? 2) - 1, 1, WeightTracker.Server.Data.Limits.MaxQuantity));
-
-    /// <summary>− and + scale from what is there now, also in a new dish or after calories typed without an amount.</summary>
-    private Task StepAsync(double quantity)
+    private Task LessAsync()
     {
-        if (_rate is null && Quantity > 0 && Calories is { } c) _rate = c / Quantity.Value;
-        return OnQuantityAsync(Amount.Number(quantity));
+        _input.Less();
+        return ReportAsync(quantityChanged: true);
     }
 
-    /// <summary>Tells the parent the new values; renders in between do not count as a dish from outside.</summary>
+    /// <summary>Tells the parent the new values (its renders in between do not touch this component's own state).</summary>
     private async Task ReportAsync(bool quantityChanged)
     {
-        // The values as they are now: a render of the parent in between re-applies its old ones to the parameters.
-        var (quantity, calories) = (Quantity, Calories);
-        _seen = (quantity, calories);
-        _reporting = true;
-        try
-        {
-            if (quantityChanged) await QuantityChanged.InvokeAsync(quantity);
-            await CaloriesChanged.InvokeAsync(calories);
-        }
-        finally
-        {
-            _reporting = false;
-        }
+        var (quantity, calories) = (_input.Quantity, _input.Calories);
+        if (quantityChanged) await QuantityChanged.InvokeAsync(quantity);
+        await CaloriesChanged.InvokeAsync(calories);
     }
 
     /// <summary>Calories per unit, when it says more than the total (not for a single piece).</summary>
-    private double? Rate() => Quantity > 0 && Calories is { } c && (Quantity != 1 || !string.IsNullOrWhiteSpace(Unit)) ? c / Quantity.Value : null;
+    private double? Rate() =>
+        _input.Quantity is { } q && _input.Calories is { } c && (q != 1 || !string.IsNullOrWhiteSpace(Unit)) ? c / q : null;
 }

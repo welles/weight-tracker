@@ -55,6 +55,16 @@ public sealed class EstimateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_previous_proposal_without_an_amount_is_one_piece()
+    {
+        // An app from before amounts sends its previous proposal without quantity and unit.
+        var json = """{"description":"Pizza","correction":"groß","previous":{"questions":[],"title":"Pizza","calories":800,"healthScore":2,"healthReason":"","basis":""}}""";
+        var response = await _http.PostAsync("/api/v1/estimate", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((1.0, null as string), (_ai.Requests.Single().Previous!.Quantity, _ai.Requests.Single().Previous!.Unit));
+    }
+
+    [Fact]
     public async Task A_failing_ai_gives_503_with_a_message()
     {
         _ai.Fail = new EstimateException("Die KI ist gerade nicht erreichbar.");
