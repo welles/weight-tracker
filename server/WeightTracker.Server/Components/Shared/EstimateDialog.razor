@@ -56,7 +56,8 @@
             </div>
             <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
                           Immediate="true" Class="mb-3" />
-            <AmountFields @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" />
+            @* Keyed: each proposal starts with its own amount and rate, also one that returns the same values. *@
+            <AmountFields @key="_round" @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" />
             @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
             {
                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">@_estimate.Basis</MudText>
@@ -125,6 +126,8 @@
     private string? _error;
 
     private EstimateDto? _estimate;
+    // Counts the proposals: the key of the amount fields (a record with the same values would be the same key).
+    private int _round;
     private string[] _answers = [];
     private List<QuestionAnswer> _answered = [];
     private string? _correction;
@@ -253,6 +256,7 @@
         {
             var estimate = await Estimator.EstimateAsync(request, _cts.Token);
             _estimate = estimate;
+            _round++;
             _answered = request.Answers?.ToList() ?? [];
             _answers = new string[estimate.Questions.Count];
             _correction = null;
