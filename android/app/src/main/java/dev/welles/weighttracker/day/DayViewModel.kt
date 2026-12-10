@@ -55,6 +55,11 @@ class DayViewModel(private val container: AppContainer, private val state: Saved
     /** The dialog for a new dish by hand on this day is to open (from the meal reminder). */
     val addMeal: Flow<LocalDate> = _addMeal.receiveAsFlow()
 
+    /** Closes an open dish dialog (the way a saved dish does). */
+    fun closeMealDialog() {
+        _mealDone.trySend(Unit)
+    }
+
     /** Shows today and opens the dialog for a new dish by hand. */
     fun addMealToday() {
         val today = LocalDate.now()
