@@ -17,7 +17,6 @@ import dev.welles.weighttracker.data.WeightTrackerApi
 import dev.welles.weighttracker.ui.AmountInput
 import dev.welles.weighttracker.ui.BaseViewModel
 import dev.welles.weighttracker.ui.Format
-import dev.welles.weighttracker.ui.parseAmount
 import dev.welles.weighttracker.ui.parseWhole
 import java.io.File
 import java.io.IOException
@@ -45,23 +44,21 @@ internal data class SavedProposal(
     val answered: List<QuestionAnswer>,
     val correction: String,
     val title: String,
-    /** Of the whole dish, as in a proposal saved by a version without amounts. */
-    val calories: String,
-    val quantity: String = "1",
-    val unit: String = "",
-    val rate: Double? = null,
+    /** The amount as typed, with its rate (null on purpose after calories typed without an amount). */
+    val amount: AmountInput? = null,
+    /** Only in a proposal saved by a version without amounts: the calories of the whole dish, one piece. */
+    val calories: String = "",
 ) {
     fun restore(ui: EstimateUi) = ui.copy(
         estimate = estimate, answers = answers, answered = answered, correction = correction, title = title,
-        amount = AmountInput(quantity, unit, calories, rate ?: parseAmount(quantity)?.takeIf { it > 0 }?.let { q -> parseWhole(calories)?.let { it / q } }),
+        amount = amount ?: AmountInput("1", "", calories, parseWhole(calories)?.toDouble()),
     )
 
     fun encode(): String = Json.encodeToString(serializer(), this)
 
     companion object {
-        fun of(ui: EstimateUi): SavedProposal? = ui.estimate?.let {
-            SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.amount.calories, ui.amount.quantity, ui.amount.unit, ui.amount.rate)
-        }
+        fun of(ui: EstimateUi): SavedProposal? =
+            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.amount) }
 
         /** Null for an unreadable one (e.g. from an older version of the app). */
         fun decode(text: String): SavedProposal? = runCatching { Json.decodeFromString(serializer(), text) }.getOrNull()
