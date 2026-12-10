@@ -106,10 +106,19 @@ class Notifications(private val context: Context, private val container: AppCont
         applyMeals(settings.current())
     }
 
-    suspend fun setMealTimes(times: List<LocalTime>) {
-        settings.setMealTimes(times)
+    /** Adds [time] to the meal times, or puts it in place of [replaced]. */
+    suspend fun setMealTime(replaced: LocalTime?, time: LocalTime) {
+        settings.updateMealTimes { times -> (if (replaced == null) times else times - replaced) + time }
         applyMeals(settings.current())
     }
+
+    suspend fun removeMealTime(time: LocalTime) {
+        settings.updateMealTimes { it - time }
+        applyMeals(settings.current())
+    }
+
+    /** The reminder led into the app to enter a dish: it has done its job. */
+    fun dismissMealReminder() = manager.cancel(ID_MEAL)
 
     /**
      * Sets up alarms, work and the persistent notification again: after a reboot, a time change, an update or when the
@@ -252,8 +261,9 @@ class Notifications(private val context: Context, private val container: AppCont
             }
             Alarm.Meal -> if (prefs.meals) {
                 nextOccurrence(after, prefs.mealTimes, ZoneId.systemDefault())?.let { schedule(alarm, it.toInstant()) }
-                // One delivered much later (phone off) would remind of a meal long past: the next one comes in time.
-                if (Duration.between(target, Instant.now()) < MEAL_REMINDER_LATE) showMealReminder()
+                // One delivered much later (e.g. held back by the system) would remind of a meal long past: the next
+                // one comes in time. Without a server there is nothing to enter.
+                if (Duration.between(target, Instant.now()) < MEAL_REMINDER_LATE && container.awaitConfig() != null) showMealReminder()
             }
             Alarm.Midnight -> if (prefs.calories) {
                 scheduleMidnight()

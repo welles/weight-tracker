@@ -97,6 +97,7 @@ class AppContainer(app: Application) {
         credentials.clear()
         _config.value = null
         _meta.value = null
+        addMeal.value = false
         notifications.onDisconnect()
     }
 }

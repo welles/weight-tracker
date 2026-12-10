@@ -98,7 +98,12 @@ class MainActivity : ComponentActivity() {
     private fun openToday(intent: Intent) {
         val container = (application as WeightTrackerApp).container
         if (intent.getBooleanExtra(EXTRA_OPEN_TODAY, false)) container.openToday.value = true
-        if (intent.getBooleanExtra(EXTRA_ADD_MEAL, false)) container.addMeal.value = true
+        if (intent.getBooleanExtra(EXTRA_ADD_MEAL, false)) {
+            // Its action button does not take it away by itself, unlike a tap on the notification.
+            container.notifications.dismissMealReminder()
+            // Without a server the setup shows: a dish would be entered only later, out of the blue.
+            container.scope.launch { if (container.awaitConfig() != null) container.addMeal.value = true }
+        }
     }
 
     companion object {

@@ -195,17 +195,13 @@ class SettingsViewModel(private val container: AppContainer) : BaseViewModel() {
         container.scope.launch { notifications.setMeals(enabled) }
     }
 
-    /** Puts [time] in place of the meal time at [index], or adds it with a null [index]. */
-    fun setMealTime(index: Int?, time: LocalTime) {
-        val times = notificationPrefs.value?.mealTimes ?: return
-        val changed = if (index == null || index !in times.indices) times + time else times.toMutableList().also { it[index] = time }
-        container.scope.launch { notifications.setMealTimes(changed) }
+    /** Puts [time] in place of the meal time [replaced], or adds it with a null [replaced]. */
+    fun setMealTime(replaced: LocalTime?, time: LocalTime) {
+        container.scope.launch { notifications.setMealTime(replaced, time) }
     }
 
-    fun removeMealTime(index: Int) {
-        val times = notificationPrefs.value?.mealTimes ?: return
-        if (index !in times.indices) return
-        container.scope.launch { notifications.setMealTimes(times.filterIndexed { i, _ -> i != index }) }
+    fun removeMealTime(time: LocalTime) {
+        container.scope.launch { notifications.removeMealTime(time) }
     }
 
     fun notificationsDenied() =
@@ -216,7 +212,7 @@ private enum class NotificationFeature { Reminder, Meals, Calories }
 
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-/** Which time the picker is open for: the morning reminder, a new meal time, or the meal time at that index (≥ 0). */
+/** Which time the picker is open for: the morning reminder, a new meal time, or the meal time of that minute of the day (≥ 0). */
 private const val PICK_REMINDER = -1
 private const val PICK_NEW_MEAL = -2
 
@@ -281,11 +277,11 @@ private fun NotificationsCard(vm: SettingsViewModel) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            p.mealTimes.forEachIndexed { i, time ->
+            p.mealTimes.forEach { time ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { pickTime = i }) { Text(time.format(timeFormat)) }
+                    TextButton(onClick = { pickTime = time.toSecondOfDay() / 60 }) { Text(time.format(timeFormat)) }
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { vm.removeMealTime(i) }) { Icon(Icons.Outlined.Delete, "${time.format(timeFormat)} entfernen") }
+                    IconButton(onClick = { vm.removeMealTime(time) }) { Icon(Icons.Outlined.Delete, "${time.format(timeFormat)} entfernen") }
                 }
             }
             TextButton(onClick = { pickTime = PICK_NEW_MEAL }) {
@@ -304,7 +300,7 @@ private fun NotificationsCard(vm: SettingsViewModel) {
             val initial = when (target) {
                 PICK_REMINDER -> p.reminderTime
                 PICK_NEW_MEAL -> LocalTime.of(12, 0)
-                else -> p.mealTimes.getOrNull(target)
+                else -> p.mealTimes.find { it.toSecondOfDay() / 60 == target }
             }
             // The meal time was removed meanwhile.
             if (initial == null) {
@@ -322,7 +318,7 @@ private fun NotificationsCard(vm: SettingsViewModel) {
                         when (target) {
                             PICK_REMINDER -> vm.setReminderTime(time)
                             PICK_NEW_MEAL -> vm.setMealTime(null, time)
-                            else -> vm.setMealTime(target, time)
+                            else -> vm.setMealTime(initial, time)
                         }
                         pickTime = null
                     }) { Text("OK") }
