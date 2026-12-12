@@ -84,7 +84,7 @@
                 <div class="wt-result-actions mt-2">
                     @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
                     {
-                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Info" OnClick="() => _showBasis = !_showBasis">
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Info" OnClick="() => _showBasis = !_showBasis">
                             @(_showBasis ? "Weniger" : "So geschätzt")
                         </MudButton>
                     }
@@ -94,7 +94,7 @@
                     }
                     @if (!mustEdit)
                     {
-                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@(_editing ? Icons.Material.Filled.Check : Icons.Material.Outlined.Edit)"
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@(_editing ? Icons.Material.Filled.Check : Icons.Material.Outlined.Edit)"
                                    OnClick="() => _editing = !_editing">
                             @(_editing ? "Fertig" : "Anpassen")
                         </MudButton>
@@ -108,7 +108,7 @@
                     <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" />
                     <div>
                         <MudText Typo="Typo.subtitle1">@(hasQuestions ? "Genauer schätzen" : "Stimmt etwas nicht?")</MudText>
-                        <MudText Typo="Typo.caption">@(hasQuestions ? "Optional – beantworte nur, was du weißt." : "Optional – die KI schätzt dann neu.")</MudText>
+                        <MudText Typo="Typo.caption" Class="d-block">@(hasQuestions ? "Optional – nur, was du weißt." : "Optional – die KI schätzt dann neu.")</MudText>
                     </div>
                 </div>
                 @for (var i = 0; i < _estimate.Questions.Count; i++)
@@ -133,7 +133,7 @@
                     @if (!showCorrection)
                     {
                         <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="() => _correcting = true">
-                            Etwas korrigieren
+                            Korrigieren
                         </MudButton>
                     }
                     else
