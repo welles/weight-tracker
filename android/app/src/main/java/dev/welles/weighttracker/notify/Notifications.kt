@@ -262,8 +262,9 @@ class Notifications(private val context: Context, private val container: AppCont
         if (!permitted()) return
         val notification = Notification.Builder(context, CHANNEL_CALORIES)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Kalorien heute")
-            .setContentText(caloriesText(snapshot.total, snapshot.goal))
+            // The numbers in the title: folded to one line (as MIN notifications usually are), only the title shows.
+            .setContentTitle(caloriesText(snapshot.total, snapshot.goal))
+            .setContentText("Kalorien heute")
             .setContentIntent(openToday())
             .setOngoing(true)
             // Since Android 14 users may swipe away even ongoing notifications: while enabled, it comes back.
