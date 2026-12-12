@@ -4,15 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,37 +24,58 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.welles.weighttracker.data.Estimate
 import dev.welles.weighttracker.ui.AmountFields
+import dev.welles.weighttracker.ui.AmountInput
+import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.Messages
+import dev.welles.weighttracker.ui.SectionCard
 import dev.welles.weighttracker.ui.Smiley
 
 /** The AI flow as its own screen (camera and gallery need room); [onSaved] gets the saved dish's title. */
@@ -83,10 +108,26 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Abbrechen") } },
             )
         },
+        // The main action stays in reach (above the keyboard too), however long the proposal is.
+        bottomBar = {
+            if (!ui.running) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        if (ui.estimate == null) {
+                            Button(onClick = vm::estimate, enabled = ui.canEstimate, modifier = Modifier.fillMaxWidth()) { Text("Schätzen") }
+                        } else {
+                            Button(onClick = vm::accept, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
+                        }
+                    }
+                }
+            }
+        },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            // The bottom bar already rises with the keyboard: its height is consumed, not added twice.
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             val estimate = ui.estimate
             when {
@@ -153,46 +194,179 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onClick = vm::estimate, enabled = ui.canEstimate, modifier = Modifier.fillMaxWidth()) { Text("Schätzen") }
                 }
                 else -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Smiley(estimate.healthScore.toDouble(), size = 36.dp)
-                        Text(estimate.healthReason, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    AmountFields(ui.amount, vm::setAmount)
-                    if (estimate.basis.isNotBlank()) {
-                        Text(estimate.basis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (estimate.questions.isNotEmpty()) {
-                        Text("Rückfragen – mit Antwort wird die Schätzung genauer", style = MaterialTheme.typography.titleSmall)
-                        estimate.questions.forEachIndexed { i, question ->
-                            // The question as text, not as label: a long one would run into the heading.
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(question, style = MaterialTheme.typography.bodyMedium)
-                                OutlinedTextField(
-                                    ui.answers.getOrElse(i) { "" }, { vm.setAnswer(i, it) },
-                                    placeholder = { Text("Antwort") }, modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                    // A correction with and without questions, e.g. "es war die doppelte Menge".
-                    OutlinedTextField(
-                        ui.correction, vm::setCorrection,
-                        label = { Text("Stimmt etwas nicht?") },
-                        placeholder = { Text("z. B. es war die doppelte Menge") },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextButton(onClick = vm::refine, enabled = ui.canRefine) {
-                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                        Text(if (estimate.questions.isNotEmpty()) "Mit Antworten neu schätzen" else "Neu schätzen", Modifier.padding(start = 8.dp))
-                    }
-                    Button(onClick = vm::accept, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
+                    ResultCard(ui, estimate, vm)
+                    RefineCard(ui, estimate, vm)
                 }
             }
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 }
+
+/**
+ * The proposal at a glance: title, amount and calories large, the rating with its reason, the AI's reckoning only on
+ * request. The fields open with "Anpassen", and stay open while they hold no dish that could be saved.
+ */
+@Composable
+private fun ResultCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var showBasis by rememberSaveable { mutableStateOf(false) }
+    val mustEdit = ui.title.isBlank() || !ui.amount.valid
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    ui.title.ifBlank { estimate.title },
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text(amountLine(ui.amount), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.padding(start = 16.dp), horizontalAlignment = Alignment.End) {
+                Text(
+                    ui.amount.kcal?.let(Format::number) ?: "–",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text("kcal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Smiley(estimate.healthScore.toDouble(), size = 28.dp)
+            Text(estimate.healthReason, style = MaterialTheme.typography.bodyMedium)
+        }
+        AnimatedVisibility(showBasis && estimate.basis.isNotBlank()) {
+            Text(
+                estimate.basis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        AnimatedVisibility(editing || mustEdit) {
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AmountFields(ui.amount, vm::setAmount)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (estimate.basis.isNotBlank()) {
+                TextButton(onClick = { showBasis = !showBasis }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+                    Icon(Icons.Outlined.Info, null, Modifier.size(18.dp))
+                    Text(if (showBasis) "Weniger" else "So geschätzt", Modifier.padding(start = 8.dp))
+                }
+            } else {
+                Spacer(Modifier)
+            }
+            if (!mustEdit) {
+                TextButton(onClick = { editing = !editing }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+                    Icon(if (editing) Icons.Default.Check else Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                    Text(if (editing) "Fertig" else "Anpassen", Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+    }
+}
+
+/** "1 Stück", "10 Stück", "0,5 l": the amount under the title. */
+private fun amountLine(amount: AmountInput): String {
+    val quantity = amount.amount ?: return "Menge fehlt"
+    return "${Format.amount(quantity)} ${amount.unitOrNull ?: "Stück"}"
+}
+
+/**
+ * The AI's questions and a free correction, set apart from the proposal: all optional, one more round with them.
+ * With questions the correction is one tap away, so that the card shows no more fields than needed.
+ */
+@Composable
+private fun RefineCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel) {
+    val questions = estimate.questions
+    var correcting by rememberSaveable(questions) { mutableStateOf(false) }
+    val showCorrection = questions.isEmpty() || correcting || ui.correction.isNotBlank()
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(20.dp))
+                Column {
+                    Text(if (questions.isNotEmpty()) "Genauer schätzen" else "Stimmt etwas nicht?", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (questions.isNotEmpty()) "Optional – beantworte nur, was du weißt." else "Optional – die KI schätzt dann neu.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            questions.forEachIndexed { i, question ->
+                // The question as text, not as label: a long one would be cut off.
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier.size(22.dp).background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("${i + 1}", style = MaterialTheme.typography.labelMedium) }
+                        Text(question, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(
+                        ui.answers.getOrElse(i) { "" }, { vm.setAnswer(i, it) },
+                        placeholder = { Text("Deine Antwort") },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = fieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            // A correction with and without questions, e.g. "es war die doppelte Menge".
+            if (showCorrection) {
+                OutlinedTextField(
+                    ui.correction, vm::setCorrection,
+                    label = if (questions.isNotEmpty()) ({ Text("Sonst noch etwas?") }) else null,
+                    placeholder = { Text("z. B. es war die doppelte Menge") },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                if (!showCorrection) {
+                    TextButton(
+                        onClick = { correcting = true },
+                        contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
+                    ) {
+                        Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                        Text("Etwas korrigieren", Modifier.padding(start = 8.dp))
+                    }
+                } else {
+                    Spacer(Modifier)
+                }
+                FilledTonalButton(
+                    onClick = vm::refine, enabled = ui.canRefine,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                    Text("Neu schätzen", Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Fields on the tinted card: filled with the surface, so that they read as fields. */
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+)
