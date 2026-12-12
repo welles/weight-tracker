@@ -87,6 +87,17 @@ class NotificationLogicTest {
     }
 
     @Test
+    fun gaugeStandsAtTheShareOfTheGoalAndStopsAtItsEnd() {
+        assertEquals(GaugeLevel(0f, over = false), gaugeLevel(0, 2000))
+        assertEquals(GaugeLevel(0.5f, over = false), gaugeLevel(1000, 2000))
+        assertEquals(GaugeLevel(1f, over = false), gaugeLevel(2000, 2000))
+        assertEquals(GaugeLevel(1f, over = true), gaugeLevel(2001, 2000))
+        assertEquals(GaugeLevel(1f, over = true), gaugeLevel(9000, 2000))
+        assertEquals(GaugeLevel(0f, over = false), gaugeLevel(0, 0))
+        assertEquals(GaugeLevel(1f, over = true), gaugeLevel(300, 0))
+    }
+
+    @Test
     fun acceptsWholeKilos() {
         assertEquals(WeightInput.Valid(78), parseWeightInput("78"))
         assertEquals(WeightInput.Valid(78), parseWeightInput(" 78 kg "))
