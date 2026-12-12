@@ -18,6 +18,7 @@ class SavedProposalTest {
             correction = "ohne Butter",
             title = "Gouda-Brot",
             amount = AmountInput("3", "Scheiben", "450", 150.0),
+            round = 2,
         )
 
         val restored = SavedProposal.decode(SavedProposal.of(ui)!!.encode())!!.restore(EstimateUi(description = "Käsebrot"))

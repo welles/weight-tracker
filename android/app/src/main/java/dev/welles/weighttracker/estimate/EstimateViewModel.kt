@@ -48,17 +48,19 @@ internal data class SavedProposal(
     val amount: AmountInput? = null,
     /** Only in a proposal saved by a version without amounts: the calories of the whole dish, one piece. */
     val calories: String = "",
+    /** Counts the proposals (see [EstimateUi.round]). */
+    val round: Int = 0,
 ) {
     fun restore(ui: EstimateUi) = ui.copy(
         estimate = estimate, answers = answers, answered = answered, correction = correction, title = title,
-        amount = amount ?: AmountInput("1", "", calories, parseWhole(calories)?.toDouble()),
+        amount = amount ?: AmountInput("1", "", calories, parseWhole(calories)?.toDouble()), round = round,
     )
 
     fun encode(): String = Json.encodeToString(serializer(), this)
 
     companion object {
         fun of(ui: EstimateUi): SavedProposal? =
-            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.amount) }
+            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.amount, round = ui.round) }
 
         /** Null for an unreadable one (e.g. from an older version of the app). */
         fun decode(text: String): SavedProposal? = runCatching { Json.decodeFromString(serializer(), text) }.getOrNull()
@@ -85,6 +87,8 @@ data class EstimateUi(
     /** The saved dish's title: the screen closes (as state, so that it also happens after a rotation meanwhile). */
     val saved: String? = null,
     val error: String? = null,
+    /** Counts the proposals: each starts with its cards closed, also one with the same values as the one before. */
+    val round: Int = 0,
 ) {
     val canEstimate get() = !running && !loadingPhotos && (description.isNotBlank() || photos.isNotEmpty())
     val canRefine get() = !running && estimate != null && (answers.any { it.isNotBlank() } || correction.isNotBlank())
@@ -235,6 +239,7 @@ class EstimateViewModel(
                 _ui.update {
                     it.copy(
                         estimate = estimate,
+                        round = it.round + 1,
                         answers = List(estimate.questions.size) { "" },
                         answered = request.answers.orEmpty(),
                         correction = "",

@@ -106,9 +106,9 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
 
     // What of a proposal is open, kept while the AI works on it (a failed or cancelled round returns to it as it was);
     // each new proposal starts closed.
-    val editing = rememberSaveable(ui.estimate) { mutableStateOf(false) }
-    val showBasis = rememberSaveable(ui.estimate) { mutableStateOf(false) }
-    val correcting = rememberSaveable(ui.estimate) { mutableStateOf(false) }
+    val editing = rememberSaveable(ui.round) { mutableStateOf(false) }
+    val showBasis = rememberSaveable(ui.round) { mutableStateOf(false) }
+    val correcting = rememberSaveable(ui.round) { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -230,7 +230,8 @@ private fun ResultCard(
 ) {
     var editing by editingState
     var showBasis by showBasisState
-    val mustEdit = ui.title.isBlank() || !ui.amount.valid
+    // Only what is hidden while closed: an invalid amount is in view anyway ("Übernehmen" waits for it all the same).
+    val mustEdit = ui.title.isBlank() || ui.amount.kcal == null
     // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
     LaunchedEffect(mustEdit) { if (mustEdit) editing = true }
     val open = editing || mustEdit
