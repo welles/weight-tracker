@@ -87,7 +87,19 @@ fun parseWeightInput(text: CharSequence?): WeightInput {
 }
 
 /** How far the calories gauge stands: [fraction] of the goal (0..1, held at the end beyond it) and whether it is [over]. */
-data class GaugeLevel(val fraction: Float, val over: Boolean)
+data class GaugeLevel(val fraction: Float, val over: Boolean) {
+    /** Green with room to spare, amber from [NEAR_GOAL] of the goal on, red beyond it. */
+    val zone: GaugeZone get() = when {
+        over -> GaugeZone.Over
+        fraction >= NEAR_GOAL -> GaugeZone.Near
+        else -> GaugeZone.Fine
+    }
+}
+
+enum class GaugeZone { Fine, Near, Over }
+
+/** The share of the goal from which the gauge turns amber. */
+const val NEAR_GOAL = 0.8f
 
 /** The gauge of [total] against [goal]; without a goal anything eaten counts as over it. */
 fun gaugeLevel(total: Int, goal: Int): GaugeLevel {

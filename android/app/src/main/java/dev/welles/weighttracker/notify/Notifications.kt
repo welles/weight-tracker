@@ -266,6 +266,8 @@ class Notifications(private val context: Context, private val container: AppCont
             // icon in its place), and as the large icon beside the text.
             .setSmallIcon(CaloriesGauge.smallIcon(context, level))
             .setLargeIcon(CaloriesGauge.largeIcon(context, level))
+            // The zone's colour also as the accent, where the system tints the small icon and the header with it.
+            .setColor(CaloriesGauge.color(level))
             // The numbers in the title: folded to one line (as MIN notifications usually are), only the title shows.
             .setContentTitle(caloriesText(snapshot.total, snapshot.goal))
             .setContentText("Kalorien heute")

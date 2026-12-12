@@ -24,16 +24,20 @@ object CaloriesGauge {
     private const val NEEDLE = 15f
     private const val HUB = 5f
 
-    private val GREEN = Color.parseColor("#2E7D5B") // ic_launcher_background
-    private val RED = Color.parseColor("#C0392B")
+    /** The colour of [level]'s zone: the launcher icon's green, a dark amber, red; each with white readable on it. */
+    fun color(level: GaugeLevel): Int = when (level.zone) {
+        GaugeZone.Fine -> Color.parseColor("#2E7D5B") // ic_launcher_background
+        GaugeZone.Near -> Color.parseColor("#B26A00")
+        GaugeZone.Over -> Color.parseColor("#C0392B")
+    }
 
     /** White on transparent with a faint track: the system draws the small icon in one colour by its alpha. */
     fun smallIcon(context: Context, level: GaugeLevel): Icon =
         Icon.createWithBitmap(draw(px(context, 24f), level, background = null))
 
-    /** In colour, on the app's green, red once the goal is exceeded. */
+    /** In colour, on the colour of the zone ([color]). */
     fun largeIcon(context: Context, level: GaugeLevel): Icon =
-        Icon.createWithBitmap(draw(px(context, 64f), level, background = if (level.over) RED else GREEN))
+        Icon.createWithBitmap(draw(px(context, 64f), level, background = color(level)))
 
     private fun px(context: Context, dp: Float) = (dp * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
