@@ -85,3 +85,12 @@ fun parseWeightInput(text: CharSequence?): WeightInput {
     if (kg !in WEIGHT_RANGE) return WeightInput.Invalid("Das Gewicht muss zwischen ${WEIGHT_RANGE.first} und ${WEIGHT_RANGE.last} kg liegen.")
     return WeightInput.Valid(kg)
 }
+
+/** How far the calories gauge stands: [fraction] of the goal (0..1, held at the end beyond it) and whether it is [over]. */
+data class GaugeLevel(val fraction: Float, val over: Boolean)
+
+/** The gauge of [total] against [goal]; without a goal anything eaten counts as over it. */
+fun gaugeLevel(total: Int, goal: Int): GaugeLevel {
+    if (goal <= 0) return GaugeLevel(if (total > 0) 1f else 0f, over = total > 0)
+    return GaugeLevel((total.toFloat() / goal).coerceIn(0f, 1f), over = total > goal)
+}

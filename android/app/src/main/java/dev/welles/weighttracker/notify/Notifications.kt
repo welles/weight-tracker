@@ -260,8 +260,12 @@ class Notifications(private val context: Context, private val container: AppCont
 
     private fun showCalories(snapshot: CaloriesSnapshot) {
         if (!permitted()) return
+        val level = gaugeLevel(snapshot.total, snapshot.goal)
         val notification = Notification.Builder(context, CHANNEL_CALORIES)
-            .setSmallIcon(R.drawable.ic_notification)
+            // The gauge stands at the day's calories: where the system shows the small icon (and some put the app
+            // icon in its place), and as the large icon beside the text.
+            .setSmallIcon(CaloriesGauge.smallIcon(context, level))
+            .setLargeIcon(CaloriesGauge.largeIcon(context, level))
             // The numbers in the title: folded to one line (as MIN notifications usually are), only the title shows.
             .setContentTitle(caloriesText(snapshot.total, snapshot.goal))
             .setContentText("Kalorien heute")
