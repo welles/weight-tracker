@@ -230,7 +230,8 @@ fun AmountFields(value: AmountInput, showCalories: Boolean = true, onChange: (Am
                 label = { Text("Einheit") },
                 placeholder = { Text("Stück") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                // The last field when the calories are left out: Done closes the keyboard.
+                keyboardOptions = KeyboardOptions(imeAction = if (showCalories) ImeAction.Next else ImeAction.Done),
                 modifier = Modifier.weight(1f),
             )
         }

@@ -51,7 +51,8 @@
         else
         {
             var hasQuestions = _estimate.Questions.Count > 0;
-            var mustEdit = string.IsNullOrWhiteSpace(_title) || _quantity is null || _calories is null;
+            // Only what is hidden while closed: an invalid amount is in view anyway ("Übernehmen" waits for it all the same).
+            var mustEdit = string.IsNullOrWhiteSpace(_title) || _calories is null;
             // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
             if (mustEdit) _editing = true;
             var showCorrection = !hasQuestions || _correcting || !string.IsNullOrWhiteSpace(_correction);
