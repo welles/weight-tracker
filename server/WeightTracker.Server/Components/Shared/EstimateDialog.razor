@@ -50,38 +50,102 @@
         }
         else
         {
-            <div class="wt-rating mb-3">
-                <HealthSmiley Score="_estimate.HealthScore" Size="Size.Large" />
-                <MudText Typo="Typo.body2">@_estimate.HealthReason</MudText>
+            var hasQuestions = _estimate.Questions.Count > 0;
+            var mustEdit = string.IsNullOrWhiteSpace(_title) || _quantity is null || _calories is null;
+            var showCorrection = !hasQuestions || _correcting || !string.IsNullOrWhiteSpace(_correction);
+            @* The proposal at a glance; the AI's reckoning and the fields only on request (the fields while they hold no dish). *@
+            <div class="wt-result">
+                <div class="wt-result-head">
+                    <div class="wt-result-title">
+                        <MudText Typo="Typo.h6">@(string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title)</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@AmountLine()</MudText>
+                    </div>
+                    <div class="wt-result-kcal">
+                        <span class="wt-result-kcal-number">@(_calories is { } kcal ? Format.Number(kcal) : "–")</span>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">kcal</MudText>
+                    </div>
+                </div>
+                <MudDivider Class="my-3" />
+                <div class="wt-rating">
+                    <HealthSmiley Score="_estimate.HealthScore" Size="Size.Medium" />
+                    <MudText Typo="Typo.body2">@_estimate.HealthReason</MudText>
+                </div>
+                @if (_showBasis && !string.IsNullOrWhiteSpace(_estimate.Basis))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-3">@_estimate.Basis</MudText>
+                }
+                @* Hidden, not removed: the amount fields keep their rate while closed. *@
+                <div class="mt-4" hidden="@(!_editing && !mustEdit)">
+                    <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
+                                  Immediate="true" Class="mb-3" />
+                    @* Keyed: each proposal starts with its own amount and rate, also one that returns the same values. *@
+                    <AmountFields @key="_round" @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" />
+                </div>
+                <div class="wt-result-actions mt-2">
+                    @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Info" OnClick="() => _showBasis = !_showBasis">
+                            @(_showBasis ? "Weniger" : "So geschätzt")
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <span></span>
+                    }
+                    @if (!mustEdit)
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@(_editing ? Icons.Material.Filled.Check : Icons.Material.Outlined.Edit)"
+                                   OnClick="() => _editing = !_editing">
+                            @(_editing ? "Fertig" : "Anpassen")
+                        </MudButton>
+                    }
+                </div>
             </div>
-            <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
-                          Immediate="true" Class="mb-3" />
-            @* Keyed: each proposal starts with its own amount and rate, also one that returns the same values. *@
-            <AmountFields @key="_round" @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" />
-            @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
-            {
-                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">@_estimate.Basis</MudText>
-            }
 
-            @if (_estimate.Questions.Count > 0)
-            {
-                <MudText Typo="Typo.subtitle2" Class="mt-4">Rückfragen – mit Antwort wird die Schätzung genauer</MudText>
+            @* The questions and a free correction, set apart from the proposal: all optional, one more round with them. *@
+            <div class="wt-refine mt-4">
+                <div class="wt-refine-head">
+                    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" />
+                    <div>
+                        <MudText Typo="Typo.subtitle1">@(hasQuestions ? "Genauer schätzen" : "Stimmt etwas nicht?")</MudText>
+                        <MudText Typo="Typo.caption">@(hasQuestions ? "Optional – beantworte nur, was du weißt." : "Optional – die KI schätzt dann neu.")</MudText>
+                    </div>
+                </div>
                 @for (var i = 0; i < _estimate.Questions.Count; i++)
                 {
                     var index = i;
                     @* The question as text, not as label: labels are cut off after one line. *@
-                    <MudText Typo="Typo.body2" Class="mt-3">@_estimate.Questions[index]</MudText>
-                    <MudTextField @bind-Value="_answers[index]" Placeholder="Antwort" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                  MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-1" />
+                    <div class="wt-question mt-4">
+                        <span class="wt-question-number">@(index + 1)</span>
+                        <MudText Typo="Typo.body2">@_estimate.Questions[index]</MudText>
+                    </div>
+                    <MudTextField @bind-Value="_answers[index]" Placeholder="Deine Antwort" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="wt-refine-field mt-2" />
                 }
-            }
-            @* A correction is possible with and without questions, e.g. "es war die doppelte Menge". *@
-            <MudTextField @bind-Value="_correction" Label="Stimmt etwas nicht?" Placeholder="z. B. es war die doppelte Menge"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true" Class="mt-4" />
-            <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Class="mt-1"
-                       OnClick="RefineAsync" Disabled="@(_answers.All(string.IsNullOrWhiteSpace) && string.IsNullOrWhiteSpace(_correction))">
-                @(_estimate.Questions.Count > 0 ? "Mit Antworten neu schätzen" : "Neu schätzen")
-            </MudButton>
+                @* A correction is possible with and without questions, e.g. "es war die doppelte Menge". *@
+                @if (showCorrection)
+                {
+                    <MudTextField @bind-Value="_correction" Label="@(hasQuestions ? "Sonst noch etwas?" : null)" Placeholder="z. B. es war die doppelte Menge"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="EstimateValidation.MaxAnswerLength" Immediate="true"
+                                  Class="wt-refine-field mt-4" />
+                }
+                <div class="wt-result-actions mt-3">
+                    @if (!showCorrection)
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="() => _correcting = true">
+                            Etwas korrigieren
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <span></span>
+                    }
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+                               OnClick="RefineAsync" Disabled="@(_answers.All(string.IsNullOrWhiteSpace) && string.IsNullOrWhiteSpace(_correction))">
+                        Neu schätzen
+                    </MudButton>
+                </div>
+            </div>
         }
         @if (_error is not null)
         {
@@ -131,6 +195,8 @@
     private string[] _answers = [];
     private List<QuestionAnswer> _answered = [];
     private string? _correction;
+    // What of the proposal is open: the AI's reckoning, the fields, the correction next to questions.
+    private bool _showBasis, _editing, _correcting;
     private string? _title;
     /// <summary>Of the whole dish.</summary>
     private int? _calories;
@@ -245,6 +311,9 @@
         return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction));
     }
 
+    /// <summary>"1 Stück", "0,5 l": the amount under the title.</summary>
+    private string AmountLine() => _quantity is { } quantity ? $"{Amount.Number(quantity)} {(string.IsNullOrWhiteSpace(_unit) ? "Stück" : _unit.Trim())}" : "Menge fehlt";
+
     private List<EstimateImage> Images() => _photos.Select(p => new EstimateImage(p.Base64)).ToList();
 
     private async Task RunAsync(EstimateRequest request)
@@ -260,6 +329,7 @@
             _answered = request.Answers?.ToList() ?? [];
             _answers = new string[estimate.Questions.Count];
             _correction = null;
+            _correcting = false;
             _title = estimate.Title;
             _calories = estimate.Calories;
             _quantity = estimate.Quantity;
