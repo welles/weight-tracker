@@ -57,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -103,6 +104,12 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
 
     // Back while the AI works stops it first.
     BackHandler(enabled = ui.running) { vm.cancel() }
+
+    // What of a proposal is open, kept while the AI works on it (a failed or cancelled round returns to it as it was);
+    // each new proposal starts closed.
+    val editing = rememberSaveable(ui.estimate) { mutableStateOf(false) }
+    val showBasis = rememberSaveable(ui.estimate) { mutableStateOf(false) }
+    val correcting = rememberSaveable(ui.estimate) { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -200,8 +207,8 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                     )
                 }
                 else -> {
-                    ResultCard(ui, estimate, vm)
-                    RefineCard(ui, estimate, vm)
+                    ResultCard(ui, estimate, vm, editing, showBasis)
+                    RefineCard(ui, estimate, vm, correcting)
                 }
             }
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -214,9 +221,15 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
  * request. The fields open with "Anpassen", and stay open while they hold no dish that could be saved.
  */
 @Composable
-private fun ResultCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel) {
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var showBasis by rememberSaveable { mutableStateOf(false) }
+private fun ResultCard(
+    ui: EstimateUi,
+    estimate: Estimate,
+    vm: EstimateViewModel,
+    editingState: MutableState<Boolean>,
+    showBasisState: MutableState<Boolean>,
+) {
+    var editing by editingState
+    var showBasis by showBasisState
     val mustEdit = ui.title.isBlank() || !ui.amount.valid
     // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
     LaunchedEffect(mustEdit) { if (mustEdit) editing = true }
@@ -289,9 +302,9 @@ private fun amountLine(amount: AmountInput): String {
  * With questions the correction is one tap away, so that the card shows no more fields than needed.
  */
 @Composable
-private fun RefineCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel) {
+private fun RefineCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel, correctingState: MutableState<Boolean>) {
     val questions = estimate.questions
-    var correcting by rememberSaveable(questions) { mutableStateOf(false) }
+    var correcting by correctingState
     val showCorrection = questions.isEmpty() || correcting || ui.correction.isNotBlank()
     Card(
         Modifier.fillMaxWidth(),
