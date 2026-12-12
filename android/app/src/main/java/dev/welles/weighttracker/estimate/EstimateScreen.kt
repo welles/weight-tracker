@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,7 +82,7 @@ import dev.welles.weighttracker.ui.SectionCard
 import dev.welles.weighttracker.ui.Smiley
 
 /** The AI flow as its own screen (camera and gallery need room); [onSaved] gets the saved dish's title. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -108,9 +111,10 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Abbrechen") } },
             )
         },
-        // The main action stays in reach (above the keyboard too), however long the proposal is.
+        // The main action stays in reach however long the proposal is. While a proposal is corrected the keyboard gets the
+        // room; "Schätzen" rises with it (the description is all there is to type).
         bottomBar = {
-            if (!ui.running) {
+            if (!ui.running && !(ui.estimate != null && WindowInsets.isImeVisible)) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                     Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                         if (ui.estimate == null) {
@@ -124,7 +128,7 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
         },
     ) { padding ->
         Column(
-            // The bottom bar already rises with the keyboard: its height is consumed, not added twice.
+            // A bottom bar above the keyboard is consumed, not added twice.
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -300,7 +304,7 @@ private fun RefineCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel
                 Column {
                     Text(if (questions.isNotEmpty()) "Genauer schätzen" else "Stimmt etwas nicht?", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (questions.isNotEmpty()) "Optional – beantworte nur, was du weißt." else "Optional – die KI schätzt dann neu.",
+                        if (questions.isNotEmpty()) "Optional – nur, was du weißt." else "Optional – die KI schätzt dann neu.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -343,7 +347,7 @@ private fun RefineCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
                     ) {
                         Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-                        Text("Etwas korrigieren", Modifier.padding(start = 8.dp))
+                        Text("Korrigieren", Modifier.padding(start = 8.dp))
                     }
                 } else {
                     Spacer(Modifier)
@@ -366,7 +370,7 @@ private fun RefineCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel
 /** Fields on the tinted card: filled with the surface, so that they read as fields. */
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surface,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
 )

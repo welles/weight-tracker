@@ -139,10 +139,12 @@ html, body { margin: 0; }
 .wt-result-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .wt-result-kcal { display: flex; flex-direction: column; align-items: flex-end; }
 .wt-result-kcal-number { font-size: 2.25rem; line-height: 1.1; font-weight: 600; color: var(--mud-palette-primary); font-variant-numeric: tabular-nums; }
-.wt-result-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.wt-result-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.wt-result-actions .mud-button-root { white-space: nowrap; }
+.wt-result-actions > :last-child { margin-left: auto; }
 .wt-refine { border-radius: 12px; padding: 16px; background: color-mix(in srgb, var(--mud-palette-primary) 10%, var(--mud-palette-surface)); }
 .wt-refine-head { display: flex; gap: 12px; align-items: center; }
-.wt-refine-field .mud-input-outlined { background: var(--mud-palette-surface); }
+.wt-refine-field .mud-input-outlined { background: var(--mud-palette-surface); border-radius: var(--mud-default-borderradius); }
 .wt-question { display: flex; gap: 10px; align-items: flex-start; }
 .wt-question-number {
     flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
