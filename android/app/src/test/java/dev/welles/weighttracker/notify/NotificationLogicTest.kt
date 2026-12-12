@@ -98,6 +98,16 @@ class NotificationLogicTest {
     }
 
     @Test
+    fun gaugeTurnsAmberNearTheGoalAndRedBeyondIt() {
+        assertEquals(GaugeZone.Fine, gaugeLevel(0, 2000).zone)
+        assertEquals(GaugeZone.Fine, gaugeLevel(1599, 2000).zone)
+        assertEquals(GaugeZone.Near, gaugeLevel(1600, 2000).zone)
+        assertEquals(GaugeZone.Near, gaugeLevel(2000, 2000).zone)
+        assertEquals(GaugeZone.Over, gaugeLevel(2001, 2000).zone)
+        assertEquals(GaugeZone.Over, gaugeLevel(300, 0).zone)
+    }
+
+    @Test
     fun acceptsWholeKilos() {
         assertEquals(WeightInput.Valid(78), parseWeightInput("78"))
         assertEquals(WeightInput.Valid(78), parseWeightInput(" 78 kg "))
