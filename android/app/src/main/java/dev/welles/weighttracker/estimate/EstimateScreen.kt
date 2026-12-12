@@ -218,6 +218,8 @@ private fun ResultCard(ui: EstimateUi, estimate: Estimate, vm: EstimateViewModel
     var editing by rememberSaveable { mutableStateOf(false) }
     var showBasis by rememberSaveable { mutableStateOf(false) }
     val mustEdit = ui.title.isBlank() || !ui.amount.valid
+    // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
+    LaunchedEffect(mustEdit) { if (mustEdit) editing = true }
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

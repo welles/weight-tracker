@@ -52,6 +52,8 @@
         {
             var hasQuestions = _estimate.Questions.Count > 0;
             var mustEdit = string.IsNullOrWhiteSpace(_title) || _quantity is null || _calories is null;
+            // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
+            if (mustEdit) _editing = true;
             var showCorrection = !hasQuestions || _correcting || !string.IsNullOrWhiteSpace(_correction);
             @* The proposal at a glance; the AI's reckoning and the fields only on request (the fields while they hold no dish). *@
             <div class="wt-result">
@@ -329,7 +331,8 @@
             _answered = request.Answers?.ToList() ?? [];
             _answers = new string[estimate.Questions.Count];
             _correction = null;
-            _correcting = false;
+            // Each proposal starts closed: the fields and the reckoning only on request.
+            _correcting = _editing = _showBasis = false;
             _title = estimate.Title;
             _calories = estimate.Calories;
             _quantity = estimate.Quantity;
