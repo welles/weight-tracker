@@ -193,7 +193,8 @@ fun WholeNumberField(
         suffix = { Text(suffix) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        // Done also closes the keyboard (a screen may have its main action hidden under it).
+        keyboardActions = KeyboardActions(onDone = { onDone(); defaultKeyboardAction(ImeAction.Done) }),
         modifier = modifier,
     )
 }
