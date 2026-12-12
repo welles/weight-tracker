@@ -76,7 +76,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.welles.weighttracker.data.Estimate
 import dev.welles.weighttracker.ui.AmountFields
-import dev.welles.weighttracker.ui.AmountInput
 import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.SectionCard
@@ -217,8 +216,9 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
 }
 
 /**
- * The proposal at a glance: title, amount and calories large, the rating with its reason, the AI's reckoning only on
- * request. The fields open with "Anpassen", and stay open while they hold no dish that could be saved.
+ * The proposal at a glance: title and calories large, the amount right under them (− / + for half a pizza), the rating
+ * with its reason, the AI's reckoning only on request. Title and calories open with "Anpassen", and stay open while
+ * they hold no dish that could be saved.
  */
 @Composable
 private fun ResultCard(
@@ -233,16 +233,15 @@ private fun ResultCard(
     val mustEdit = ui.title.isBlank() || !ui.amount.valid
     // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
     LaunchedEffect(mustEdit) { if (mustEdit) editing = true }
+    val open = editing || mustEdit
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    ui.title.ifBlank { estimate.title },
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                Text(amountLine(ui.amount), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(
+                ui.title.ifBlank { estimate.title },
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Column(Modifier.padding(start = 16.dp), horizontalAlignment = Alignment.End) {
                 Text(
                     ui.amount.kcal?.let(Format::number) ?: "–",
@@ -251,6 +250,13 @@ private fun ResultCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text("kcal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The amount always: the calories above follow it. Its calories field only with the other fields.
+            AmountFields(ui.amount, showCalories = open, onChange = vm::setAmount)
+            AnimatedVisibility(open) {
+                OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -265,12 +271,6 @@ private fun ResultCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
             )
-        }
-        AnimatedVisibility(editing || mustEdit) {
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                AmountFields(ui.amount, vm::setAmount)
-            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             if (estimate.basis.isNotBlank()) {
@@ -289,12 +289,6 @@ private fun ResultCard(
             }
         }
     }
-}
-
-/** "1 Stück", "10 Stück", "0,5 l": the amount under the title. */
-private fun amountLine(amount: AmountInput): String {
-    val quantity = amount.amount ?: return "Menge fehlt"
-    return "${Format.amount(quantity)} ${amount.unitOrNull ?: "Stück"}"
 }
 
 /**

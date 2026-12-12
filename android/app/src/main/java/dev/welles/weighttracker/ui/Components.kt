@@ -201,10 +201,10 @@ fun WholeNumberField(
 
 /**
  * How much of a dish: amount (− and + for a second cappuccino), a free unit ("l", "Packung"; empty = pieces) and the
- * calories of the whole of it; see [AmountInput].
+ * calories of the whole of it (left out with [showCalories] false, where they are shown elsewhere); see [AmountInput].
  */
 @Composable
-fun AmountFields(value: AmountInput, onChange: (AmountInput) -> Unit) {
+fun AmountFields(value: AmountInput, showCalories: Boolean = true, onChange: (AmountInput) -> Unit) {
     val amount = value.amount
     val number = value.number
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,7 +234,7 @@ fun AmountFields(value: AmountInput, onChange: (AmountInput) -> Unit) {
                 modifier = Modifier.weight(1f),
             )
         }
-        WholeNumberField(value.calories, { onChange(value.withCalories(it)) }, "Kalorien", "kcal", Modifier.fillMaxWidth())
+        if (showCalories) WholeNumberField(value.calories, { onChange(value.withCalories(it)) }, "Kalorien", "kcal", Modifier.fillMaxWidth())
         val kcal = value.kcal
         // Calories per unit, where they say more than the total.
         if (amount != null && kcal != null && (amount != 1.0 || value.unitOrNull != null)) {

@@ -1,6 +1,7 @@
 @* How much of a dish: amount (− / + for a second cappuccino), a free unit ("l", "g", "Packung"; empty = pieces) and the
    calories of the whole of it. Changing the amount scales the calories by the dish's rate (0,5 l → 1 l: 210 → 420 kcal);
-   in a new dish, or after calories typed without a valid amount, the typed calories stay until − / + is used. *@
+   in a new dish, or after calories typed without a valid amount, the typed calories stay until − / + is used.
+   ShowCalories false hides the calories field where they are shown elsewhere; hidden, not removed, so the rate stays. *@
 
 <div class="wt-amount">
     <div class="wt-quantity">
@@ -15,8 +16,10 @@
     <MudTextField T="string" Value="Unit" ValueChanged="UnitChanged" Label="Einheit" Placeholder="Stück" MaxLength="WeightTracker.Server.Data.Limits.UnitLength"
                   Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="wt-unit" />
 </div>
+<div hidden="@(!ShowCalories)">
 <MudNumericField T="int?" Value="_input.Calories" ValueChanged="OnCaloriesAsync" Label="Kalorien" Adornment="Adornment.End" AdornmentText="kcal"
                  Variant="Variant.Outlined" Immediate="true" OnKeyUp="OnKeyUp" Class="mt-3" />
+</div>
 @if (Rate() is { } rate)
 {
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">@Amount.PerUnit(rate, Unit)</MudText>
@@ -38,6 +41,8 @@
     [Parameter] public EventCallback<int?> CaloriesChanged { get; set; }
 
     [Parameter] public EventCallback<KeyboardEventArgs> OnKeyUp { get; set; }
+
+    [Parameter] public bool ShowCalories { get; set; } = true;
 
     // The amount as typed, with its rate (see AmountInput). Made once: a new dish or proposal gets a new component (@key).
     private AmountInput _input = null!;

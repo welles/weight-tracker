@@ -55,17 +55,25 @@
             // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
             if (mustEdit) _editing = true;
             var showCorrection = !hasQuestions || _correcting || !string.IsNullOrWhiteSpace(_correction);
-            @* The proposal at a glance; the AI's reckoning and the fields only on request (the fields while they hold no dish). *@
+            @* The proposal at a glance with its amount (− / + for half a pizza); the AI's reckoning, title and calories only on
+               request (while they hold no dish, always). *@
             <div class="wt-result">
                 <div class="wt-result-head">
                     <div class="wt-result-title">
                         <MudText Typo="Typo.h6">@(string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title)</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">@AmountLine()</MudText>
                     </div>
                     <div class="wt-result-kcal">
                         <span class="wt-result-kcal-number">@(_calories is { } kcal ? Format.Number(kcal) : "–")</span>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">kcal</MudText>
                     </div>
+                </div>
+                <div class="mt-4">
+                    @* Keyed: each proposal starts with its own amount and rate, also one that returns the same values. *@
+                    <AmountFields @key="_round" @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" ShowCalories="@(_editing || mustEdit)" />
+                </div>
+                <div class="mt-3" hidden="@(!_editing && !mustEdit)">
+                    <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
+                                  Immediate="true" />
                 </div>
                 <MudDivider Class="my-3" />
                 <div class="wt-rating">
@@ -76,13 +84,6 @@
                 {
                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-3">@_estimate.Basis</MudText>
                 }
-                @* Hidden, not removed: the amount fields keep their rate while closed. *@
-                <div class="mt-4" hidden="@(!_editing && !mustEdit)">
-                    <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
-                                  Immediate="true" Class="mb-3" />
-                    @* Keyed: each proposal starts with its own amount and rate, also one that returns the same values. *@
-                    <AmountFields @key="_round" @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" />
-                </div>
                 <div class="wt-result-actions mt-2">
                     @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
                     {
@@ -312,9 +313,6 @@
         };
         return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction));
     }
-
-    /// <summary>"1 Stück", "0,5 l": the amount under the title.</summary>
-    private string AmountLine() => _quantity is { } quantity ? $"{Amount.Number(quantity)} {(string.IsNullOrWhiteSpace(_unit) ? "Stück" : _unit.Trim())}" : "Menge fehlt";
 
     private List<EstimateImage> Images() => _photos.Select(p => new EstimateImage(p.Base64)).ToList();
 
