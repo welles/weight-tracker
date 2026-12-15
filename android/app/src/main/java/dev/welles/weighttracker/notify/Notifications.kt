@@ -194,7 +194,7 @@ class Notifications(private val context: Context, private val container: AppCont
         } else {
             cancel(Alarm.Midnight)
             work.cancelUniqueWork(CaloriesWorker.NAME)
-            caloriesLock.withLock { manager.cancel(ID_CALORIES) }
+            caloriesLock.withLock { cancelCalories() }
         }
     }
 
@@ -226,7 +226,7 @@ class Notifications(private val context: Context, private val container: AppCont
     /** The connection is gone: nothing of the old server stays. */
     suspend fun onDisconnect() {
         caloriesLock.withLock {
-            manager.cancel(ID_CALORIES)
+            cancelCalories()
             settings.saveCalories(null)
         }
         manager.cancel(ID_REMINDER)
@@ -278,12 +278,31 @@ class Notifications(private val context: Context, private val container: AppCont
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_STATUS)
-            // A group of its own, as its summary: the system bundles an app's ungrouped notifications, and the
-            // reminders would then disappear behind this one. A summary without children shows as it is.
+            // A group of its own: the system bundles an app's ungrouped notifications, and the reminders would then
+            // disappear behind this one. A complete group (summary and one child) is left alone and shows as the child;
+            // a summary without children or a child without one counts as ungrouped again since Android 16.
             .setGroup(GROUP_CALORIES)
-            .setGroupSummary(true)
             .build()
+        manager.notify(ID_CALORIES_SUMMARY, caloriesSummary())
         manager.notify(ID_CALORIES, notification)
+    }
+
+    /** The summary of the calories' own group: not shown while its one child is there, ongoing like it. */
+    private fun caloriesSummary(): Notification = Notification.Builder(context, CHANNEL_CALORIES)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle("Kalorien heute")
+        .setContentIntent(openToday())
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setShowWhen(false)
+        .setCategory(Notification.CATEGORY_STATUS)
+        .setGroup(GROUP_CALORIES)
+        .setGroupSummary(true)
+        .build()
+
+    private fun cancelCalories() {
+        manager.cancel(ID_CALORIES)
+        manager.cancel(ID_CALORIES_SUMMARY)
     }
 
     /** An alarm of [schedule] went off at [target]. */
@@ -519,6 +538,7 @@ class Notifications(private val context: Context, private val container: AppCont
         private const val ID_REMINDER = 1
         private const val ID_CALORIES = 2
         private const val ID_MEAL = 3
+        private const val ID_CALORIES_SUMMARY = 4
 
         private const val GROUP_CALORIES = "calories"
 
