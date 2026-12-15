@@ -278,6 +278,10 @@ class Notifications(private val context: Context, private val container: AppCont
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_STATUS)
+            // A group of its own, as its summary: the system bundles an app's ungrouped notifications, and the
+            // reminders would then disappear behind this one. A summary without children shows as it is.
+            .setGroup(GROUP_CALORIES)
+            .setGroupSummary(true)
             .build()
         manager.notify(ID_CALORIES, notification)
     }
@@ -515,6 +519,8 @@ class Notifications(private val context: Context, private val container: AppCont
         private const val ID_REMINDER = 1
         private const val ID_CALORIES = 2
         private const val ID_MEAL = 3
+
+        private const val GROUP_CALORIES = "calories"
 
         private const val REQUEST_OPEN_TODAY = 10
         private const val REQUEST_ENTER_WEIGHT = 11
