@@ -42,7 +42,7 @@ cd server && dotnet tool restore && dotnet ef migrations add <Name> -p WeightTra
 Android-App (Android SDK unter `$ANDROID_HOME`, JDK 21+):
 
 ```bash
-cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+cd android && ./gradlew :app:testSelfhostedDebugUnitTest :app:assembleSelfhostedDebug
 ```
 
 Die App verbindet sich beim ersten Start per QR-Code oder eingefügtem JSON aus der Web-App (Einstellungen › Geräte verbinden). Debug-Builds (`dev.welles.weighttracker.debug`) dürfen per HTTP mit einem lokalen Server sprechen. Ab API 37 braucht der Zugriff aufs lokale Netz (auch `10.0.2.2` im Emulator) die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK`, nach der die App nicht fragt; am einfachsten leitet `adb reverse` den Port aufs Gerät bzw. in den Emulator weiter:
@@ -54,6 +54,8 @@ adb reverse tcp:5090 tcp:5090   # dann {"url": "http://127.0.0.1:5090"} in der A
 Alternativ die Berechtigung von Hand erteilen (`adb shell pm grant dev.welles.weighttracker.debug android.permission.ACCESS_LOCAL_NETWORK`) und `http://10.0.2.2:5090` verwenden.
 
 Release-Builds werden mit `WT_KEYSTORE_FILE`, `WT_KEYSTORE_PASSWORD`, `WT_KEY_ALIAS`, `WT_KEY_PASSWORD` signiert; `versionCode`/`versionName` kommen als Gradle-Properties (`-PversionCode=… -PversionName=…`).
+
+Die App gibt es in zwei Varianten: `selfhosted` (Standard) ist die APK, die das Image mitbringt und die sich vom Server selbst aktualisiert; `play` ist das Bundle für den internen Test in Google Play (`./gradlew :app:bundlePlayRelease`). Play aktualisiert die App selbst und erlaubt ihr keine eigenen Updates, darum fehlen dieser Variante das Selbst-Update und seine Berechtigungen. CI baut beide; ein Push auf `main`, dessen `versionCode` neuer ist als der des internen Tests, lädt das Bundle dorthin hoch (Secret `PLAY_SERVICE_ACCOUNT_JSON`: JSON-Schlüssel eines Google-Cloud-Dienstkontos, das in der Play Console Release-Rechte für die App hat; ohne das Secret wird nichts hochgeladen). Der Release-Schlüssel ist der Upload-Schlüssel; Play signiert die App mit einem eigenen, darum ersetzen sich eine selfhosted- und eine Play-Installation nicht gegenseitig: Zum Wechseln die App deinstallieren. Die erste Version wurde von Hand in der Play Console hochgeladen.
 
 Benachrichtigungen (Einstellungen › Benachrichtigungen, nur auf dem Gerät gespeichert): die morgendliche Erinnerung ans Wiegen mit Eingabe direkt in der Benachrichtigung, Erinnerungen ans Eintragen der Gerichte zu frei wählbaren Uhrzeiten (Standard 8:00, 13:00 und 20:00 Uhr; ein Tippen öffnet das Eintragen) und die dauerhafte Anzeige „Kalorien heute“. Die morgendliche Erinnerung kommt pünktlich per exaktem Wecker (`USE_EXACT_ALARM`, bei der Installation erteilt); war das Telefon zur eingestellten Zeit aus, kommt sie bis zu vier Stunden später noch nach, am selben Tag. Sie gilt nur für ihren Tag und verschwindet um Mitternacht. Die Erinnerungen an Gerichte kommen ebenso per exaktem Wecker, werden aber nicht nachgeholt: Eine verpasste entfällt, die nächste Uhrzeit kommt wieder; auch sie verschwinden um Mitternacht oder sobald ein Gericht eingetragen ist.
 

@@ -44,7 +44,7 @@ class AppContainer(app: Application) {
 
     val api = WeightTrackerApi(httpClient) { _config.value }
 
-    val updater = Updater(app, scope, api, httpClient, BuildConfig.VERSION_CODE, enabled = !BuildConfig.DEBUG).also(Updater::register)
+    val updater = Updater(app, scope, api, httpClient, BuildConfig.VERSION_CODE, enabled = !BuildConfig.DEBUG && BuildConfig.SELF_UPDATE).also(Updater::register)
 
     private val _meta = MutableStateFlow<Meta?>(null)
 
