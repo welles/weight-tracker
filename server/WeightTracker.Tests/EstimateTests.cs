@@ -228,6 +228,18 @@ public sealed class PromptTests
     }
 
     [Fact]
+    public void A_removed_dish_that_is_back_is_not_named_as_removed()
+    {
+        var text = Prompts.User(new EstimateRequest("Frühstück", Correction: "mit Butter", Removed: ["Kaffee", "Saft", "saft"],
+            Previous: Previous(new EstimateItemDto("Käsebrot", 280, 3, "", ""), new EstimateItemDto("kaffee ", 5, 4, "", ""))), final: true);
+        Assert.Contains("- kaffee , Menge 1 Stück", text);
+        Assert.Contains("entfernt, sie gehören nicht dazu: Saft.", text);
+        var none = Prompts.User(new EstimateRequest("Frühstück", Correction: "mit Butter", Removed: ["Kaffee"],
+            Previous: Previous(new EstimateItemDto("Kaffee", 5, 4, "", ""))), final: true);
+        Assert.DoesNotContain("entfernt", none);
+    }
+
+    [Fact]
     public void The_schema_asks_for_a_list_of_dishes()
     {
         var schema = System.Text.Json.JsonSerializer.SerializeToElement(Prompts.Schema);
