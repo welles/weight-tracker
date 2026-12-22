@@ -70,19 +70,37 @@ public sealed class MealService(
     }
 
     /// <exception cref="ValidationException">Invalid title, calories, score or day.</exception>
-    public async Task<MealDto> AddAsync(MealInput input, CancellationToken ct = default)
+    public async Task<MealDto> AddAsync(MealInput input, CancellationToken ct = default) => (await AddRangeAsync([input], ct)).Single();
+
+    /// <summary>The most dishes saved together (the dishes of one AI proposal).</summary>
+    public const int MaxBatch = 10;
+
+    /// <summary>Saves several dishes at once (an AI proposal of several dishes): all or none, in the given order.</summary>
+    /// <exception cref="ValidationException">None or too many dishes, or one is invalid; then none is saved.</exception>
+    public async Task<IReadOnlyList<MealDto>> AddRangeAsync(IReadOnlyList<MealInput>? inputs, CancellationToken ct = default)
     {
-        var meal = new Meal();
-        Apply(Validate(input), meal);
+        if (inputs is not { Count: > 0 and <= MaxBatch } || inputs.Any(i => i is null))
+            throw new ValidationException($"Bitte 1 bis {MaxBatch} Gerichte auf einmal eintragen.");
+        var meals = inputs.Select(input =>
+        {
+            var meal = new Meal();
+            Apply(Validate(input), meal);
+            return meal;
+        }).ToList();
         await using var ctx = await db.CreateDbContextAsync(ct);
-        // Eaten before: the icon of that dish right away (the painter also finds titles that differ in case or spaces).
-        var known = await ctx.Meals.AsNoTracking().Where(m => m.Title == meal.Title && m.Icon != null).OrderByDescending(m => m.Id)
-            .Select(m => m.Icon).FirstOrDefaultAsync(ct);
-        if (Ai.IconSvg.IsCurrent(known)) meal.Icon = known;
-        ctx.Meals.Add(meal);
+        foreach (var meal in meals)
+        {
+            // Eaten before: the icon of that dish right away (the painter also finds titles that differ in case or spaces).
+            var known = await ctx.Meals.AsNoTracking().Where(m => m.Title == meal.Title && m.Icon != null).OrderByDescending(m => m.Id)
+                .Select(m => m.Icon).FirstOrDefaultAsync(ct);
+            if (Ai.IconSvg.IsCurrent(known)) meal.Icon = known;
+            // One by one: the ids keep the given order, which is the order of the day.
+            ctx.Meals.Add(meal);
+        }
+        // One SaveChanges is one transaction: a failure leaves no half of the proposal behind.
         await ctx.SaveChangesAsync(ct);
         changes.Notify();
-        return ToDto(meal);
+        return meals.Select(ToDto).ToList();
     }
 
     /// <returns>Null if there is no such dish.</returns>

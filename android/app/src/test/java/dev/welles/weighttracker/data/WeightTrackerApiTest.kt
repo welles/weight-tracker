@@ -121,18 +121,45 @@ class WeightTrackerApiTest {
     @Test
     fun estimatesWithAPreviousProposal() = runTest {
         server.enqueue(
-            MockResponse(body = """{"questions":[],"title":"Brot","calories":350,"healthScore":4,"healthReason":"Vollkorn","basis":"2 Scheiben"}"""),
+            MockResponse(
+                body = """{"questions":[],"items":[{"title":"Brot","calories":350,"healthScore":4,"healthReason":"Vollkorn","basis":"2 Scheiben","quantity":2,"unit":null},""" +
+                    """{"title":"Kaffee","calories":5,"healthScore":4,"healthReason":"","basis":"","quantity":0.25,"unit":"l"}]}""",
+            ),
         )
-        val previous = Estimate(listOf("Wie viel Butter?"), "Brot", 300, 4, "Vollkorn", "")
+        val previous = Estimate(listOf("Wie viel Butter?"), listOf(EstimateItem("Brot", 300, 4, "Vollkorn")))
         val estimate = api.estimate(
-            EstimateRequest("Brot", listOf(EstimateImage("AAAA")), listOf(QuestionAnswer("Wie viel Butter?", "viel")), previous),
+            EstimateRequest("Brot", listOf(EstimateImage("AAAA")), listOf(QuestionAnswer("Wie viel Butter?", "viel")), previous, removed = listOf("Saft")),
         )
-        assertEquals(350, estimate.calories)
+        assertEquals(listOf(350, 5), estimate.items.map { it.calories })
+        assertEquals(0.25 to "l", estimate.items[1].quantity to estimate.items[1].unit)
         val body = server.takeRequest().body!!.utf8()
         assertTrue(body, body.contains(""""images":[{"data":"AAAA"}]"""))
         assertTrue(body, body.contains(""""answers":[{"question":"Wie viel Butter?","answer":"viel"}]"""))
-        assertTrue(body, body.contains(""""previous":{"questions":["Wie viel Butter?"]"""))
+        assertTrue(body, body.contains(""""previous":{"questions":["Wie viel Butter?"],"items":[{"title":"Brot","calories":300"""))
+        assertTrue(body, body.contains(""""removed":["Saft"]"""))
         assertFalse(body, body.contains("correction"))
+    }
+
+    @Test
+    fun postsTheDishesOfAProposalTogether() = runTest {
+        server.enqueue(
+            MockResponse(
+                body = """[{"id":5,"date":"2026-12-08","title":"Käsebrot","calories":280},{"id":6,"date":"2026-12-08","title":"Kaffee","calories":5,"quantity":0.25,"unit":"l"}]""",
+            ),
+        )
+        val change = async(start = CoroutineStart.UNDISPATCHED) { api.changes.first() }
+        val meals = api.addMeals(
+            listOf(MealInput(LocalDate.of(2026, 12, 8), "Käsebrot", 280), MealInput(LocalDate.of(2026, 12, 8), "Kaffee", 5, quantity = 0.25, unit = "l")),
+        )
+        assertEquals(listOf(5, 6), meals.map { it.id })
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/meals/batch", request.url.encodedPath)
+        assertEquals(
+            """[{"date":"2026-12-08","title":"Käsebrot","calories":280,"quantity":1.0},{"date":"2026-12-08","title":"Kaffee","calories":5,"quantity":0.25,"unit":"l"}]""",
+            request.body!!.utf8(),
+        )
+        assertEquals(Change.Meals, change.await())
     }
 
     @Test

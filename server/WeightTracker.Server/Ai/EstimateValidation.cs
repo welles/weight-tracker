@@ -10,8 +10,16 @@ public static class EstimateValidation
     public const int MaxDescriptionLength = 2000;
     public const int MaxAnswerLength = 500;
     public const int MaxQuestions = 2;
+    /// <summary>Dishes of one proposal at most.</summary>
+    public const int MaxItems = 6;
+    /// <summary>Removed dishes named to the AI at most (they add up over the rounds).</summary>
+    public const int MaxRemoved = 20;
 
     public sealed record CheckedImage(string Data, string MediaType);
+
+    private static bool ValidItem(EstimateItemDto? i) =>
+        i is not null && i.Title?.Length <= 500 && !(i.Basis?.Length > 4000) && !(i.HealthReason?.Length > 4000)
+        && !double.IsNaN(i.Quantity) && i.Quantity > 0 && i.Quantity <= Data.Limits.MaxQuantity && !(i.Unit?.Length > Data.Limits.UnitLength);
 
     /// <summary>Checks the request; the images with their type, recognised by their content.</summary>
     /// <exception cref="ValidationException">Nothing to estimate from, too much or an unsupported image.</exception>
@@ -28,11 +36,11 @@ public static class EstimateValidation
         if (request.Answers?.Any(a => a.Question?.Length > MaxAnswerLength || a.Answer?.Length > MaxAnswerLength) == true)
             throw new ValidationException("Die Antworten sind zu lang.");
         if (request.Correction?.Length > MaxAnswerLength) throw new ValidationException("Die Korrektur ist zu lang.");
-        if (request.Previous is { } p && (p.Title?.Length > 500 || p.Basis?.Length > 4000 || p.HealthReason?.Length > 4000
-                                          || double.IsNaN(p.Quantity) || p.Quantity <= 0 || p.Quantity > Data.Limits.MaxQuantity
-                                          || p.Unit?.Length > Data.Limits.UnitLength
+        if (request.Previous is { } p && (p.Items is not { Count: > 0 and <= MaxItems } || p.Items.Any(i => !ValidItem(i))
                                           || p.Questions?.Count > MaxQuestions || p.Questions?.Any(q => q?.Length > MaxAnswerLength) == true))
             throw new ValidationException("Ungültiger vorheriger Vorschlag.");
+        if (request.Removed is { } removed && (removed.Count > MaxRemoved || removed.Any(t => t is null || t.Length > 500)))
+            throw new ValidationException("Ungültige Anfrage.");
 
         return images.Select(image =>
         {

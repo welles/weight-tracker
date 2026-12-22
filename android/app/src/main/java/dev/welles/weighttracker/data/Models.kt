@@ -140,9 +140,11 @@ data class EstimateImage(val data: String)
 @Serializable
 data class QuestionAnswer(val question: String, val answer: String)
 
+
 /**
  * What the AI estimates from. The server keeps no state: a second round repeats description and images and adds the
- * answers or a correction together with the [previous] proposal.
+ * answers or a correction together with the [previous] proposal as edited (without the dishes removed) and the titles
+ * of the [removed] ones, so that the AI does not bring them back.
  */
 @Serializable
 data class EstimateRequest(
@@ -151,15 +153,22 @@ data class EstimateRequest(
     val answers: List<QuestionAnswer>? = null,
     val previous: Estimate? = null,
     val correction: String? = null,
+    val removed: List<String>? = null,
 )
 
 /**
- * The AI's proposal; [questions] (0–2) would improve it noticeably. [calories] are those of the whole dish, its
- * [quantity] in [unit] (null = pieces).
+ * The AI's proposal: one or more [items], each saved as a dish of its own (a cheese and a ham sandwich are two, so that a
+ * second cheese sandwich is one more of it); [questions] (0–2, about all of them) would improve it noticeably.
  */
 @Serializable
 data class Estimate(
     val questions: List<String> = emptyList(),
+    val items: List<EstimateItem>,
+)
+
+/** A dish of a proposal: [calories] of the whole dish, its [quantity] in [unit] (null = pieces). */
+@Serializable
+data class EstimateItem(
     val title: String,
     val calories: Int,
     val healthScore: Int,
@@ -168,3 +177,6 @@ data class Estimate(
     val quantity: Double = 1.0,
     val unit: String? = null,
 )
+
+/** Removed dishes named to the AI at most; they add up over the rounds (server EstimateValidation.MaxRemoved). */
+const val MAX_REMOVED = 20

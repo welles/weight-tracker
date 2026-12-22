@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,7 +82,7 @@ import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.SectionCard
 import dev.welles.weighttracker.ui.Smiley
 
-/** The AI flow as its own screen (camera and gallery need room); [onSaved] gets the saved dish's title. */
+/** The AI flow as its own screen (camera and gallery need room); [onSaved] gets the message of what was saved. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String) -> Unit) {
@@ -105,9 +106,7 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
     BackHandler(enabled = ui.running) { vm.cancel() }
 
     // What of a proposal is open, kept while the AI works on it (a failed or cancelled round returns to it as it was);
-    // each new proposal starts closed.
-    val editing = rememberSaveable(ui.round) { mutableStateOf(false) }
-    val showBasis = rememberSaveable(ui.round) { mutableStateOf(false) }
+    // each new proposal starts closed. The dishes' own (fields, reckoning) are in their cards.
     val correcting = rememberSaveable(ui.round) { mutableStateOf(false) }
 
     Scaffold(
@@ -126,7 +125,9 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                         if (ui.estimate == null) {
                             Button(onClick = vm::estimate, enabled = ui.canEstimate, modifier = Modifier.fillMaxWidth()) { Text("Schätzen") }
                         } else {
-                            Button(onClick = vm::accept, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) { Text("Übernehmen") }
+                            Button(onClick = vm::accept, enabled = ui.canAccept, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (ui.items.size > 1) "${ui.items.size} Gerichte übernehmen" else "Übernehmen")
+                            }
                         }
                     }
                 }
@@ -206,7 +207,22 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
                     )
                 }
                 else -> {
-                    ResultCard(ui, estimate, vm, editing, showBasis)
+                    val several = ui.items.size > 1
+                    if (several) {
+                        // Several dishes, each entered on its own: their sum first.
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${ui.items.size} Gerichte", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(
+                                "${ui.totalCalories?.let(Format::number) ?: "–"} kcal",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    ui.items.forEach { item ->
+                        // Keyed by the dish: its open fields stay with it when another one is removed.
+                        key(item.id) { ResultCard(item, several, ui.round, vm) }
+                    }
                     RefineCard(ui, estimate, vm, correcting)
                 }
             }
@@ -216,65 +232,69 @@ fun EstimateScreen(vm: EstimateViewModel, onClose: () -> Unit, onSaved: (String)
 }
 
 /**
- * The proposal at a glance: title and calories large, the amount right under them (− / + for half a pizza), the rating
- * with its reason, the AI's reckoning only on request. Title and calories open with "Anpassen", and stay open while
- * they hold no dish that could be saved.
+ * A dish of the proposal at a glance: title and calories large, the amount right under them (− / + for half a pizza),
+ * the rating with its reason, the AI's reckoning only on request. Title and calories open with "Anpassen", and stay
+ * open while they hold no dish that could be saved. One of [several] can be removed with its ×.
  */
 @Composable
-private fun ResultCard(
-    ui: EstimateUi,
-    estimate: Estimate,
-    vm: EstimateViewModel,
-    editingState: MutableState<Boolean>,
-    showBasisState: MutableState<Boolean>,
-) {
-    var editing by editingState
-    var showBasis by showBasisState
+private fun ResultCard(item: ItemEdit, several: Boolean, round: Int, vm: EstimateViewModel) {
+    val proposed = item.proposed
+    // Kept while the AI works on the proposal; each new one starts closed.
+    var editing by rememberSaveable(round) { mutableStateOf(false) }
+    var showBasis by rememberSaveable(round) { mutableStateOf(false) }
     // Only what is hidden while closed: an invalid amount is in view anyway ("Übernehmen" waits for it all the same).
-    val mustEdit = ui.title.isBlank() || ui.amount.kcal == null
+    val mustEdit = item.title.isBlank() || item.amount.kcal == null
     // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
     LaunchedEffect(mustEdit) { if (mustEdit) editing = true }
     val open = editing || mustEdit
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                ui.title.ifBlank { estimate.title },
-                style = MaterialTheme.typography.titleLarge,
+                item.title.ifBlank { proposed.title },
+                style = if (several) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Column(Modifier.padding(start = 16.dp), horizontalAlignment = Alignment.End) {
                 Text(
-                    ui.amount.kcal?.let(Format::number) ?: "–",
-                    style = MaterialTheme.typography.displaySmall,
+                    item.amount.kcal?.let(Format::number) ?: "–",
+                    style = if (several) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text("kcal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (several) {
+                IconButton(onClick = { vm.removeItem(item.id) }, modifier = Modifier.align(Alignment.Top).padding(start = 4.dp).size(32.dp)) {
+                    Icon(Icons.Default.Close, "Gericht entfernen", Modifier.size(18.dp))
+                }
+            }
         }
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The amount always: the calories above follow it. Its calories field only with the other fields.
-            AmountFields(ui.amount, showCalories = open, onChange = vm::setAmount)
+            AmountFields(item.amount, showCalories = open, onChange = { vm.setAmount(item.id, it) })
             AnimatedVisibility(open) {
-                OutlinedTextField(ui.title, vm::setTitle, label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    item.title, { vm.setTitle(item.id, it) },
+                    label = { Text("Titel") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Smiley(estimate.healthScore.toDouble(), size = 28.dp)
-            Text(estimate.healthReason, style = MaterialTheme.typography.bodyMedium)
+            Smiley(proposed.healthScore.toDouble(), size = 28.dp)
+            Text(proposed.healthReason, style = MaterialTheme.typography.bodyMedium)
         }
-        AnimatedVisibility(showBasis && estimate.basis.isNotBlank()) {
+        AnimatedVisibility(showBasis && proposed.basis.isNotBlank()) {
             Text(
-                estimate.basis,
+                proposed.basis,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (estimate.basis.isNotBlank()) {
+            if (proposed.basis.isNotBlank()) {
                 TextButton(onClick = { showBasis = !showBasis }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
                     Icon(Icons.Outlined.Info, null, Modifier.size(18.dp))
                     Text(if (showBasis) "Weniger" else "So geschätzt", Modifier.padding(start = 8.dp))

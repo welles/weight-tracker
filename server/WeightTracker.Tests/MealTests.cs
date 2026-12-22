@@ -30,6 +30,44 @@ public sealed class MealTests : IAsyncLifetime
     private async Task<DayDto> DayAsync(DateOnly date) => await (await _http.GetAsync($"/api/v1/days/{D(date)}")).ReadAsync<DayDto>();
 
     [Fact]
+    public async Task The_dishes_of_a_proposal_are_saved_together_in_their_order()
+    {
+        await AddAsync(Today, "Müsli", 450);
+        var response = await _http.PostAsJsonAsync("/api/v1/meals/batch", new[]
+        {
+            new MealInput(Today, "Käsebrot", 280, 3, "Ok", 1),
+            new MealInput(Today, "Schinkenbrot", 300, 2, "Wurst", 1),
+            new MealInput(Today, "Kaffee", 5, 4, "Schwarz", 0.25, "l"),
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await response.ReadAsync<List<MealDto>>();
+        Assert.Equal(["Käsebrot", "Schinkenbrot", "Kaffee"], saved.Select(m => m.Title));
+        var day = await DayAsync(Today);
+        Assert.Equal(["Müsli", "Käsebrot", "Schinkenbrot", "Kaffee"], day.Meals.Select(m => m.Title));
+        Assert.Equal(1035, day.TotalCalories);
+        Assert.Equal((0.25, "l", 4), (day.Meals[3].Quantity, day.Meals[3].Unit, day.Meals[3].HealthScore));
+    }
+
+    public static TheoryData<string> InvalidBatches => new()
+    {
+        "[]",
+        "null",
+        "[null]",
+        // One invalid dish: none is saved.
+        $$"""[{"date":"{{D(Today)}}","title":"Käsebrot","calories":280},{"date":"{{D(Today)}}","title":"","calories":300}]""",
+        $$"""[{{string.Join(",", Enumerable.Repeat($$"""{"date":"{{D(Today)}}","title":"Keks","calories":50}""", MealService.MaxBatch + 1))}}]""",
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidBatches))]
+    public async Task An_invalid_batch_saves_nothing(string json)
+    {
+        var response = await _http.PostAsync("/api/v1/meals/batch", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty((await DayAsync(Today)).Meals);
+    }
+
+    [Fact]
     public async Task A_day_lists_its_dishes_in_entry_order_with_sum_and_mean_score()
     {
         await AddAsync(Today, "Müsli", 450, 4, "Viele Ballaststoffe");

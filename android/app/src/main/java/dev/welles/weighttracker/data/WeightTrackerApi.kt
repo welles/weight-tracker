@@ -97,6 +97,9 @@ class WeightTrackerApi(
 
     suspend fun addMeal(meal: MealInput): Meal = decode(send(request(url("meals")).post(body(meal)).build()), Change.Meals)
 
+    /** The dishes of an AI proposal, saved together: all or none, so that a retry does not enter some twice. */
+    suspend fun addMeals(meals: List<MealInput>): List<Meal> = decode(send(request(url("meals/batch")).post(body(meals)).build()), Change.Meals)
+
     suspend fun meal(id: Int): Meal = get("meals/$id")
 
     suspend fun updateMeal(id: Int, meal: MealInput): Meal = put("meals/$id", meal, Change.Meals)

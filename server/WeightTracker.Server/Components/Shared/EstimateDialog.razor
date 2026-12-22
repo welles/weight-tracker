@@ -51,60 +51,76 @@
         else
         {
             var hasQuestions = _estimate.Questions.Count > 0;
-            // Only what is hidden while closed: an invalid amount is in view anyway ("Übernehmen" waits for it all the same).
-            var mustEdit = string.IsNullOrWhiteSpace(_title) || _calories is null;
-            // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
-            if (mustEdit) _editing = true;
             var showCorrection = !hasQuestions || _correcting || !string.IsNullOrWhiteSpace(_correction);
-            @* The proposal at a glance with its amount (− / + for half a pizza); the AI's reckoning, title and calories only on
-               request (while they hold no dish, always). *@
-            <div class="wt-result">
-                <div class="wt-result-head">
-                    <div class="wt-result-title">
-                        <MudText Typo="Typo.h6">@(string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title)</MudText>
+            @if (_items.Count > 1)
+            {
+                @* Several dishes, each entered on its own: their sum first. *@
+                <div class="wt-result-sum">
+                    <MudText Typo="Typo.subtitle1">@_items.Count Gerichte</MudText>
+                    <MudText Typo="Typo.subtitle1" Color="Color.Primary">@(_items.All(i => i.Calories is not null) ? Format.Number(_items.Sum(i => i.Calories!.Value)) : "–") kcal</MudText>
+                </div>
+            }
+            @foreach (var item in _items)
+            {
+                // Only what is hidden while closed: an invalid amount is in view anyway ("Übernehmen" waits for it all the same).
+                var mustEdit = string.IsNullOrWhiteSpace(item.Title) || item.Calories is null;
+                // Fields opened for a dish that cannot be saved stay open, not closing on the keystroke that makes it valid.
+                if (mustEdit) item.Editing = true;
+                var proposed = item.Proposed;
+                @* A dish at a glance with its amount (− / + for half a pizza); the AI's reckoning, title and calories only on
+                   request (while they hold no dish, always). Keyed by the item: each proposal starts anew. *@
+                <div class="wt-result" @key="item">
+                    <div class="wt-result-head">
+                        <div class="wt-result-title">
+                            <MudText Typo="@(_items.Count > 1 ? Typo.subtitle1 : Typo.h6)">@(string.IsNullOrWhiteSpace(item.Title) ? proposed.Title : item.Title)</MudText>
+                        </div>
+                        <div class="wt-result-kcal">
+                            <span class="wt-result-kcal-number">@(item.Calories is { } kcal ? Format.Number(kcal) : "–")</span>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">kcal</MudText>
+                        </div>
+                        @if (_items.Count > 1)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Gericht entfernen" Class="wt-result-remove"
+                                           OnClick="() => Remove(item)" />
+                        }
                     </div>
-                    <div class="wt-result-kcal">
-                        <span class="wt-result-kcal-number">@(_calories is { } kcal ? Format.Number(kcal) : "–")</span>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">kcal</MudText>
+                    <div class="mt-4">
+                        <AmountFields @bind-Quantity="item.Quantity" @bind-Unit="item.Unit" @bind-Calories="item.Calories" ShowCalories="@(item.Editing || mustEdit)" />
+                    </div>
+                    <div class="mt-3" hidden="@(!item.Editing && !mustEdit)">
+                        <MudTextField @bind-Value="item.Title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
+                                      Immediate="true" />
+                    </div>
+                    <MudDivider Class="my-3" />
+                    <div class="wt-rating">
+                        <HealthSmiley Score="proposed.HealthScore" Size="Size.Medium" />
+                        <MudText Typo="Typo.body2">@proposed.HealthReason</MudText>
+                    </div>
+                    @if (item.ShowBasis && !string.IsNullOrWhiteSpace(proposed.Basis))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-3">@proposed.Basis</MudText>
+                    }
+                    <div class="wt-result-actions mt-2">
+                        @if (!string.IsNullOrWhiteSpace(proposed.Basis))
+                        {
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Info" OnClick="() => item.ShowBasis = !item.ShowBasis">
+                                @(item.ShowBasis ? "Weniger" : "So geschätzt")
+                            </MudButton>
+                        }
+                        else
+                        {
+                            <span></span>
+                        }
+                        @if (!mustEdit)
+                        {
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@(item.Editing ? Icons.Material.Filled.Check : Icons.Material.Outlined.Edit)"
+                                       OnClick="() => item.Editing = !item.Editing">
+                                @(item.Editing ? "Fertig" : "Anpassen")
+                            </MudButton>
+                        }
                     </div>
                 </div>
-                <div class="mt-4">
-                    @* Keyed: each proposal starts with its own amount and rate, also one that returns the same values. *@
-                    <AmountFields @key="_round" @bind-Quantity="_quantity" @bind-Unit="_unit" @bind-Calories="_calories" ShowCalories="@(_editing || mustEdit)" />
-                </div>
-                <div class="mt-3" hidden="@(!_editing && !mustEdit)">
-                    <MudTextField @bind-Value="_title" Label="Titel" Variant="Variant.Outlined" MaxLength="WeightTracker.Server.Data.Limits.TitleLength"
-                                  Immediate="true" />
-                </div>
-                <MudDivider Class="my-3" />
-                <div class="wt-rating">
-                    <HealthSmiley Score="_estimate.HealthScore" Size="Size.Medium" />
-                    <MudText Typo="Typo.body2">@_estimate.HealthReason</MudText>
-                </div>
-                @if (_showBasis && !string.IsNullOrWhiteSpace(_estimate.Basis))
-                {
-                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-3">@_estimate.Basis</MudText>
-                }
-                <div class="wt-result-actions mt-2">
-                    @if (!string.IsNullOrWhiteSpace(_estimate.Basis))
-                    {
-                        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Info" OnClick="() => _showBasis = !_showBasis">
-                            @(_showBasis ? "Weniger" : "So geschätzt")
-                        </MudButton>
-                    }
-                    else
-                    {
-                        <span></span>
-                    }
-                    @if (!mustEdit)
-                    {
-                        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@(_editing ? Icons.Material.Filled.Check : Icons.Material.Outlined.Edit)"
-                                   OnClick="() => _editing = !_editing">
-                            @(_editing ? "Fertig" : "Anpassen")
-                        </MudButton>
-                    }
-                </div>
-            </div>
+            }
 
             @* The questions and a free correction, set apart from the proposal: all optional, one more round with them. *@
             <div class="wt-refine mt-4">
@@ -166,7 +182,7 @@
         else
         {
             <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync"
-                       Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || _calories is null || _quantity is null)">Übernehmen</MudButton>
+                       Disabled="@(_busy || !_items.All(i => i.Valid))">@(_items.Count > 1 ? $"{_items.Count} Gerichte übernehmen" : "Übernehmen")</MudButton>
         }
     </DialogActions>
 </MudDialog>
@@ -193,19 +209,50 @@
     private bool _busy, _saving, _loadingPhotos;
     private string? _error;
 
+    /// <summary>A dish of the proposal as the user edits it; a new object per proposal, so the cards (keyed by it) start anew.</summary>
+    private sealed class Item(EstimateItemDto proposed)
+    {
+        public EstimateItemDto Proposed { get; } = proposed;
+        public string? Title { get; set; } = proposed.Title;
+        /// <summary>Of the whole dish.</summary>
+        public int? Calories { get; set; } = proposed.Calories;
+        public double? Quantity { get; set; } = proposed.Quantity;
+        public string? Unit { get; set; } = proposed.Unit;
+        // What of the dish is open: the AI's reckoning, the fields.
+        public bool ShowBasis { get; set; }
+        public bool Editing { get; set; }
+        public bool Valid => !string.IsNullOrWhiteSpace(Title) && Calories is not null && Quantity is not null;
+
+        /// <summary>The dish as edited, for the next round: a corrected title, amount or calorie count is not overwritten.</summary>
+        public EstimateItemDto Edited()
+        {
+            var measured = Quantity is > 0 and <= WeightTracker.Server.Data.Limits.MaxQuantity;
+            return Proposed with
+            {
+                Title = string.IsNullOrWhiteSpace(Title) ? Proposed.Title : Title.Trim(),
+                Quantity = measured ? Quantity!.Value : Proposed.Quantity,
+                Unit = measured ? (string.IsNullOrWhiteSpace(Unit) ? null : Unit.Trim()) : Proposed.Unit,
+                Calories = Calories is >= 0 and <= WeightTracker.Server.Data.Limits.MaxCalories ? Calories.Value : Proposed.Calories,
+            };
+        }
+    }
+
     private EstimateDto? _estimate;
-    // Counts the proposals: the key of the amount fields (a record with the same values would be the same key).
-    private int _round;
+    private List<Item> _items = [];
+    /// <summary>Titles of the proposal's dishes the user removed: the next round must not bring them back.</summary>
+    private List<string> _removed = [];
     private string[] _answers = [];
     private List<QuestionAnswer> _answered = [];
     private string? _correction;
-    // What of the proposal is open: the AI's reckoning, the fields, the correction next to questions.
-    private bool _showBasis, _editing, _correcting;
-    private string? _title;
-    /// <summary>Of the whole dish.</summary>
-    private int? _calories;
-    private double? _quantity;
-    private string? _unit;
+    // The correction next to questions is open.
+    private bool _correcting;
+
+    /// <summary>Leaves a dish of several out; the last one stays.</summary>
+    private void Remove(Item item)
+    {
+        if (_items.Count <= 1 || !_items.Remove(item)) return;
+        _removed.Add(item.Proposed.Title);
+    }
 
     private async Task AddPhotosAsync(IReadOnlyList<IBrowserFile>? files)
     {
@@ -303,16 +350,10 @@
         var answers = _estimate!.Questions.Select((q, i) => new QuestionAnswer(q, _answers[i] ?? "")).ToList();
         // A later correction keeps the answers of the round before (there are no new questions after it).
         if (answers.Count == 0) answers = _answered;
-        // The proposal as the user edited it, so a corrected title, quantity or calorie count is not overwritten.
-        var measured = _quantity is > 0 and <= WeightTracker.Server.Data.Limits.MaxQuantity;
-        var previous = _estimate with
-        {
-            Title = string.IsNullOrWhiteSpace(_title) ? _estimate.Title : _title.Trim(),
-            Quantity = measured ? _quantity!.Value : _estimate.Quantity,
-            Unit = measured ? (string.IsNullOrWhiteSpace(_unit) ? null : _unit.Trim()) : _estimate.Unit,
-            Calories = _calories is >= 0 and <= WeightTracker.Server.Data.Limits.MaxCalories ? _calories.Value : _estimate.Calories,
-        };
-        return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction));
+        // The proposal as the user edited it, without the dishes they removed.
+        var previous = _estimate with { Items = _items.Select(i => i.Edited()).ToList() };
+        return RunAsync(new EstimateRequest(_description, Images(), answers.Count > 0 ? answers : null, previous, _correction,
+            _removed.Count > 0 ? _removed.TakeLast(EstimateValidation.MaxRemoved).ToList() : null));
     }
 
     private List<EstimateImage> Images() => _photos.Select(p => new EstimateImage(p.Base64)).ToList();
@@ -326,16 +367,12 @@
         {
             var estimate = await Estimator.EstimateAsync(request, _cts.Token);
             _estimate = estimate;
-            _round++;
             _answered = request.Answers?.ToList() ?? [];
             _answers = new string[estimate.Questions.Count];
             _correction = null;
             // Each proposal starts closed: the fields and the reckoning only on request.
-            _correcting = _editing = _showBasis = false;
-            _title = estimate.Title;
-            _calories = estimate.Calories;
-            _quantity = estimate.Quantity;
-            _unit = estimate.Unit;
+            _correcting = false;
+            _items = estimate.Items.Select(i => new Item(i)).ToList();
         }
         catch (Exception e) when (e is ValidationException or EstimateException)
         {
@@ -358,13 +395,17 @@
 
     private async Task SaveAsync()
     {
-        if (_busy || _estimate is null || _calories is not { } calories || _quantity is not { } quantity) return;
+        if (_busy || _estimate is null || _items.Count == 0 || !_items.All(i => i.Valid)) return;
         _busy = true;
         _saving = true;
         try
         {
-            await Meals.AddAsync(new MealInput(Date, _title ?? "", calories, _estimate.HealthScore, _estimate.HealthReason, quantity, _unit));
-            Snackbar.Add($"„{Amount.Label(quantity, _unit, _title?.Trim() ?? "")}“ eingetragen", Severity.Success);
+            await Meals.AddRangeAsync(_items.Select(i =>
+                new MealInput(Date, i.Title!, i.Calories!.Value, i.Proposed.HealthScore, i.Proposed.HealthReason, i.Quantity, i.Unit)).ToList());
+            var first = _items[0];
+            Snackbar.Add(_items.Count > 1
+                ? $"{_items.Count} Gerichte eingetragen"
+                : $"„{Amount.Label(first.Quantity!.Value, first.Unit, first.Title!.Trim())}“ eingetragen", Severity.Success);
             Dialog.Close(DialogResult.Ok(true));
         }
         catch (ValidationException e)

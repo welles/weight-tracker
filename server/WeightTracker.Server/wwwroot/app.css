@@ -142,6 +142,10 @@ html, body { margin: 0; }
 .wt-result-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .wt-result-actions .mud-button-root { white-space: nowrap; }
 .wt-result-actions > :last-child { margin-left: auto; }
+/* Several dishes: their sum, the cards one under the other, each with its own × (the last one stays). */
+.wt-result-sum { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+.wt-result + .wt-result { margin-top: 12px; }
+.wt-result-remove { align-self: flex-start; margin: -8px -8px 0 -8px; }
 .wt-refine { border-radius: 12px; padding: 16px; background: color-mix(in srgb, var(--mud-palette-primary) 10%, var(--mud-palette-surface)); }
 .wt-refine-head { display: flex; gap: 12px; align-items: center; }
 .wt-refine-field .mud-input-outlined { background: var(--mud-palette-surface); border-radius: var(--mud-default-borderradius); }

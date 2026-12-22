@@ -13,22 +13,31 @@ public sealed record QuestionAnswer(string Question, string Answer);
 /// questions or a correction of the previous proposal; then the AI asks nothing more. The server keeps no state between
 /// rounds.
 /// </summary>
+/// <param name="Previous">The proposal of the round before as the user edited it, without the dishes they removed.</param>
+/// <param name="Removed">Titles of the previous proposal's dishes the user removed: the AI must not bring them back.</param>
 public sealed record EstimateRequest(
     string? Description,
     IReadOnlyList<EstimateImage>? Images = null,
     IReadOnlyList<QuestionAnswer>? Answers = null,
     EstimateDto? Previous = null,
-    string? Correction = null);
+    string? Correction = null,
+    IReadOnlyList<string>? Removed = null);
 
-/// <summary>The AI's proposal for a dish; with up to two questions whose answers would improve it noticeably.</summary>
+/// <summary>
+/// The AI's proposal: one or more dishes, each saved as a dish of its own (a cheese and a ham sandwich are two, so that a
+/// second cheese sandwich is just one more of it), with up to two questions about all of them whose answers would improve
+/// it noticeably.
+/// </summary>
+public sealed record EstimateDto(IReadOnlyList<string> Questions, IReadOnlyList<EstimateItemDto> Items);
+
+/// <summary>One dish of a proposal.</summary>
 /// <param name="HealthScore">1 (unhealthy) … 5 (optimal).</param>
 /// <param name="Calories">The whole dish, all of <see cref="Quantity"/> together.</param>
 /// <param name="Basis">What the estimate rests on: portion, assumptions, sources.</param>
 /// <param name="Quantity">How much was eaten in <see cref="Unit"/> ("10" Plätzchen, "0,5" l Mezzo Mix); 1 for a dish that is not measured.</param>
 /// <param name="Unit">Free text ("l", "g", "Packung"); null = pieces.</param>
-public sealed record EstimateDto(
-    IReadOnlyList<string> Questions, string Title, int Calories, int HealthScore, string HealthReason, string Basis,
-    double Quantity = 1, string? Unit = null);
+public sealed record EstimateItemDto(
+    string Title, int Calories, int HealthScore, string HealthReason, string Basis, double Quantity = 1, string? Unit = null);
 
 /// <summary>The estimate failed; the message is meant for the user.</summary>
 /// <param name="StatusCode">
