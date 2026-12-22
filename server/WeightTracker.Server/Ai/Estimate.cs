@@ -27,6 +27,8 @@ public sealed record EstimateRequest(
 /// The AI's proposal: one or more dishes, each saved as a dish of its own (a cheese and a ham sandwich are two, so that a
 /// second cheese sandwich is just one more of it), with up to two questions about all of them whose answers would improve
 /// it noticeably.
+/// Replaced the single-dish shape without a transition, on the owner's decision: apps from before it cannot estimate
+/// until they are updated (server and app are deployed together; there is a single user).
 /// </summary>
 public sealed record EstimateDto(IReadOnlyList<string> Questions, IReadOnlyList<EstimateItemDto> Items);
 

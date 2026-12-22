@@ -169,13 +169,32 @@ public static class Prompts
             }
         }
         // A dish the AI left incomplete is dropped; the others still make a proposal.
-        var items = (a?.Items ?? []).Select(ReadItem).OfType<EstimateItemDto>().Take(EstimateValidation.MaxItems).ToList();
+        var items = Fold((a?.Items ?? []).Select(ReadItem).OfType<EstimateItemDto>().ToList());
         if (items.Count == 0)
             throw new EstimateException("Die Antwort der KI war nicht verständlich. Bitte noch einmal versuchen.");
 
         var questions = final ? [] : (a!.Questions ?? []).Where(q => !string.IsNullOrWhiteSpace(q)).Select(q => Clip(q.Trim(), 300))
             .Take(EstimateValidation.MaxQuestions).ToList();
         return new EstimateDto(questions, items);
+    }
+
+    /// <summary>
+    /// More dishes than <see cref="EstimateValidation.MaxItems"/> (the schema cannot limit them): the last ones are folded
+    /// into one "Weiteres" entry, so that the proposal's calories stay complete.
+    /// </summary>
+    private static List<EstimateItemDto> Fold(List<EstimateItemDto> items)
+    {
+        if (items.Count <= EstimateValidation.MaxItems) return items;
+        var kept = items[..(EstimateValidation.MaxItems - 1)];
+        var rest = items[(EstimateValidation.MaxItems - 1)..];
+        var title = Clip($"Weiteres: {string.Join(", ", rest.Select(i => i.Title))}", Data.Limits.TitleLength);
+        var folded = new EstimateItemDto(
+            title,
+            Math.Min(rest.Sum(i => i.Calories), Data.Limits.MaxCalories),
+            (int)Math.Round(rest.Average(i => i.HealthScore), MidpointRounding.AwayFromZero),
+            Clip(string.Join(" ", rest.Select(i => i.HealthReason).Where(r => r.Length > 0)), Data.Limits.ReasonLength),
+            Clip(string.Join(" ", rest.Select(i => $"{i.Title}: {i.Calories} kcal.")), 2000));
+        return [.. kept, folded];
     }
 
     private static EstimateItemDto? ReadItem(Item? i)
