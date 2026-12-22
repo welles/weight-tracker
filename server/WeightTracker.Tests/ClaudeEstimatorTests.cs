@@ -13,7 +13,7 @@ namespace WeightTracker.Tests;
 public sealed class ClaudeEstimatorTests
 {
     private const string Answer =
-        """{"questions":["Wie groß?"],"title":"Pizza","calories":800,"health_score":2,"health_reason":"Fett.","basis":"1 Pizza"}""";
+        """{"questions":["Wie groß?"],"items":[{"title":"Pizza","quantity":1,"unit":"","calories":800,"health_score":2,"health_reason":"Fett.","basis":"1 Pizza"}]}""";
 
     private sealed class CannedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
@@ -72,7 +72,7 @@ public sealed class ClaudeEstimatorTests
         var (estimator, handler) = Create(_ => ++calls == 1
             ? Json(HttpStatusCode.InternalServerError, new { type = "error", error = new { type = "api_error", message = "x" } })
             : Message("end_turn", Text(Answer)));
-        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
+        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Items[0].Title);
         Assert.Equal(2, handler.Bodies.Count);
 
         var (limited, limitedHandler) = Create(_ =>
@@ -117,7 +117,7 @@ public sealed class ClaudeEstimatorTests
     {
         var (estimator, handler) = Create(_ => Message("end_turn", Text(Answer)));
         var estimate = await estimator.EstimateAsync(new EstimateRequest("Pizza"));
-        Assert.Equal("Pizza", estimate.Title);
+        Assert.Equal("Pizza", estimate.Items.Single().Title);
 
         var body = JsonDocument.Parse(handler.Bodies.Single()).RootElement;
         Assert.Equal("claude-opus-5-5", body.GetProperty("model").GetString());
@@ -134,7 +134,7 @@ public sealed class ClaudeEstimatorTests
             new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "pizza kcal" } },
             new { type = "web_search_tool_result", tool_use_id = "srvtoolu_1", content = Array.Empty<object>() },
             Text(Answer[..40]), Text(Answer[40..])));
-        Assert.Equal(800, (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Calories);
+        Assert.Equal(800, (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Items[0].Calories);
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class ClaudeEstimatorTests
             Text("{\"questions\":[\"Wie"),
             new { type = "fallback", from = new { model = "claude-opus-5-5" }, to = new { model = "claude-opus-5" } },
             Text(Answer)));
-        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
+        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Items[0].Title);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class ClaudeEstimatorTests
     {
         var calls = 0;
         var (estimator, handler) = Create(_ => ++calls == 1 ? Message("pause_turn") : Message("end_turn", Text(Answer)));
-        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Title);
+        Assert.Equal("Pizza", (await estimator.EstimateAsync(new EstimateRequest("Pizza"))).Items[0].Title);
         Assert.False(JsonDocument.Parse(handler.Bodies[1]).RootElement.TryGetProperty("tools", out _));
         var texts = JsonDocument.Parse(handler.Bodies[1]).RootElement.GetProperty("messages")[0].GetProperty("content").EnumerateArray()
             .Where(b => b.GetProperty("type").GetString() == "text").Select(b => b.GetProperty("text").GetString());

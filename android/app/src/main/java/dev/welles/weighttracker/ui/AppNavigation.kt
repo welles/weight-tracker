@@ -209,9 +209,9 @@ private fun MainScreen(container: AppContainer, serverUrl: String, onResetup: ()
                         vm,
                         onClose = { nav.popBackStack() },
                         // The screen is gone with its own messages: the main snackbar confirms.
-                        onSaved = { title ->
+                        onSaved = { message ->
                             nav.popBackStack()
-                            scope.launch { snackbar.showSnackbar("„$title“ eingetragen") }
+                            scope.launch { snackbar.showSnackbar(message) }
                         },
                     )
                 }

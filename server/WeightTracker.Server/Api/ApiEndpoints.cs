@@ -80,6 +80,8 @@ public static class ApiEndpoints
             var meal = await meals.AddAsync(body, ct);
             return Results.Created($"/api/v1/meals/{meal.Id}", meal);
         });
+        // The dishes of an AI proposal: all saved or none, so that a retry after an error does not enter some twice.
+        api.MapPost("/meals/batch", (List<MealInput> body, MealService meals, CancellationToken ct) => meals.AddRangeAsync(body, ct));
         api.MapGet("/meals/{id:int}", async (int id, MealService meals, CancellationToken ct) =>
             await meals.GetAsync(id, ct) is { } meal ? Results.Ok(meal) : Results.NotFound());
         api.MapPut("/meals/{id:int}", async (int id, MealInput body, MealService meals, CancellationToken ct) =>

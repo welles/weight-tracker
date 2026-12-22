@@ -10,14 +10,15 @@ import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.data.ApiException
 import dev.welles.weighttracker.data.Estimate
 import dev.welles.weighttracker.data.EstimateImage
+import dev.welles.weighttracker.data.EstimateItem
 import dev.welles.weighttracker.data.EstimateRequest
+import dev.welles.weighttracker.data.MAX_REMOVED
 import dev.welles.weighttracker.data.MealInput
 import dev.welles.weighttracker.data.QuestionAnswer
 import dev.welles.weighttracker.data.WeightTrackerApi
 import dev.welles.weighttracker.ui.AmountInput
 import dev.welles.weighttracker.ui.BaseViewModel
 import dev.welles.weighttracker.ui.Format
-import dev.welles.weighttracker.ui.parseWhole
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
@@ -36,6 +37,30 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+/**
+ * A dish of the proposal as the user edits it: [title] and [amount] as typed (the amount with its rate, null on purpose
+ * after calories typed without an amount). [id] is its place in the AI's answer, stable while others are removed.
+ */
+@Serializable
+data class ItemEdit(val id: Int, val proposed: EstimateItem, val title: String, val amount: AmountInput) {
+    val valid get() = title.isNotBlank() && amount.valid
+
+    /** The dish as edited, for the next round: a corrected title, amount or calorie count is not overwritten. */
+    fun edited(): EstimateItem {
+        val quantity = amount.amount
+        return proposed.copy(
+            title = title.trim().ifBlank { proposed.title },
+            quantity = quantity ?: proposed.quantity,
+            unit = if (quantity != null) amount.unitOrNull else proposed.unit,
+            calories = amount.kcal ?: proposed.calories,
+        )
+    }
+
+    companion object {
+        fun of(id: Int, item: EstimateItem) = ItemEdit(id, item, item.title, AmountInput.of(item.quantity, item.unit, item.calories))
+    }
+}
+
 /** The proposal with the user's edits, as JSON in the saved state. */
 @Serializable
 internal data class SavedProposal(
@@ -43,24 +68,20 @@ internal data class SavedProposal(
     val answers: List<String>,
     val answered: List<QuestionAnswer>,
     val correction: String,
-    val title: String,
-    /** The amount as typed, with its rate (null on purpose after calories typed without an amount). */
-    val amount: AmountInput? = null,
-    /** Only in a proposal saved by a version without amounts: the calories of the whole dish, one piece. */
-    val calories: String = "",
+    val items: List<ItemEdit>,
+    val removed: List<String> = emptyList(),
     /** Counts the proposals (see [EstimateUi.round]). */
     val round: Int = 0,
 ) {
     fun restore(ui: EstimateUi) = ui.copy(
-        estimate = estimate, answers = answers, answered = answered, correction = correction, title = title,
-        amount = amount ?: AmountInput("1", "", calories, parseWhole(calories)?.toDouble()), round = round,
+        estimate = estimate, answers = answers, answered = answered, correction = correction, items = items, removed = removed, round = round,
     )
 
     fun encode(): String = Json.encodeToString(serializer(), this)
 
     companion object {
         fun of(ui: EstimateUi): SavedProposal? =
-            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.title, ui.amount, round = ui.round) }
+            ui.estimate?.let { SavedProposal(it, ui.answers, ui.answered, ui.correction, ui.items, ui.removed, ui.round) }
 
         /** Null for an unreadable one (e.g. from an older version of the app). */
         fun decode(text: String): SavedProposal? = runCatching { Json.decodeFromString(serializer(), text) }.getOrNull()
@@ -81,10 +102,12 @@ data class EstimateUi(
     /** The answers sent in the round that brought [estimate]: a later correction (no new questions) sends them again. */
     val answered: List<QuestionAnswer> = emptyList(),
     val correction: String = "",
-    val title: String = "",
-    val amount: AmountInput = AmountInput(),
+    /** The proposal's dishes as edited, without those removed; at least one while there is a proposal. */
+    val items: List<ItemEdit> = emptyList(),
+    /** Titles of the dishes removed in any round: the AI must not bring them back. */
+    val removed: List<String> = emptyList(),
     val saving: Boolean = false,
-    /** The saved dish's title: the screen closes (as state, so that it also happens after a rotation meanwhile). */
+    /** What was saved, for the snackbar: the screen closes (as state, so that it also happens after a rotation meanwhile). */
     val saved: String? = null,
     val error: String? = null,
     /** Counts the proposals: each starts with its cards closed, also one with the same values as the one before. */
@@ -92,26 +115,36 @@ data class EstimateUi(
 ) {
     val canEstimate get() = !running && !loadingPhotos && (description.isNotBlank() || photos.isNotEmpty())
     val canRefine get() = !running && estimate != null && (answers.any { it.isNotBlank() } || correction.isNotBlank())
-    val canAccept get() = !running && !saving && saved == null && estimate != null && title.isNotBlank() && amount.valid
+    val canAccept get() = !running && !saving && saved == null && estimate != null && items.isNotEmpty() && items.all { it.valid }
+
+    /** Leaves a dish of several out (the last one stays, and none while the AI works), remembering its title. */
+    fun without(id: Int): EstimateUi {
+        val item = items.find { it.id == id }
+        return if (item == null || items.size <= 1 || running) this else copy(items = items - item, removed = removed + item.proposed.title)
+    }
+
+    /** The sum of the dishes; null while one has no valid calories. */
+    val totalCalories: Int? get() = items.map { it.amount.kcal ?: return null }.sum()
 }
 
 /**
  * The request of a later round, as the web app's EstimateDialog: the answers to the questions (without new questions
- * those of the round before), the correction, and the proposal with the user's title, amount and calories, so that
- * the AI does not overwrite them.
+ * those of the round before), the correction, the dishes with the user's titles, amounts and calories, so that the AI
+ * does not overwrite them, and those removed, so that it does not bring them back.
  */
 fun refineRequest(ui: EstimateUi, images: List<EstimateImage>?): EstimateRequest {
     val estimate = requireNotNull(ui.estimate) { "No proposal to refine" }
     val answers = estimate.questions.mapIndexed { i, q -> QuestionAnswer(q, ui.answers.getOrElse(i) { "" }.trim()) }.ifEmpty { ui.answered }
-    val quantity = ui.amount.amount
-    val previous = estimate.copy(
-        title = ui.title.trim().ifBlank { estimate.title },
-        quantity = quantity ?: estimate.quantity,
-        unit = if (quantity != null) ui.amount.unitOrNull else estimate.unit,
-        calories = ui.amount.kcal ?: estimate.calories,
+    val previous = estimate.copy(items = ui.items.map { it.edited() })
+    return EstimateRequest(
+        ui.description.trim().ifBlank { null }, images, answers.ifEmpty { null }, previous, ui.correction.trim().ifBlank { null },
+        ui.removed.takeLast(MAX_REMOVED).ifEmpty { null },
     )
-    return EstimateRequest(ui.description.trim().ifBlank { null }, images, answers.ifEmpty { null }, previous, ui.correction.trim().ifBlank { null })
 }
+
+/** The snackbar after saving: the dish with its amount, or how many. */
+fun savedMessage(meals: List<MealInput>): String =
+    meals.singleOrNull()?.let { "„${Format.label(it.quantity, it.unit, it.title)}“ eingetragen" } ?: "${meals.size} Gerichte eingetragen"
 
 /**
  * Entering a dish with the AI: describe it and/or add photos, get a proposal (maybe with questions), answer and/or
@@ -170,8 +203,16 @@ class EstimateViewModel(
         s.copy(answers = s.answers.toMutableList().also { if (index in it.indices) it[index] = text.take(MAX_ANSWER) })
     }
     fun setCorrection(text: String) = _ui.update { it.copy(correction = text.take(MAX_ANSWER)) }
-    fun setTitle(text: String) = _ui.update { it.copy(title = text.take(200)) }
-    fun setAmount(amount: AmountInput) = _ui.update { it.copy(amount = amount) }
+    fun setTitle(id: Int, text: String) = updateItem(id) { it.copy(title = text.take(200)) }
+    fun setAmount(id: Int, amount: AmountInput) = updateItem(id) { it.copy(amount = amount) }
+
+    private fun updateItem(id: Int, change: (ItemEdit) -> ItemEdit) = _ui.update { s ->
+        s.copy(items = s.items.map { if (it.id == id) change(it) else it })
+    }
+
+    /** Leaves a dish of several out (the last one stays); the next round tells the AI not to bring it back. */
+    fun removeItem(id: Int) = _ui.update { it.without(id) }
+
     fun removePhoto(photo: Photo) {
         _ui.update { s -> s.copy(photos = s.photos.filter { it.file != photo.file }) }
         savePhotos()
@@ -243,8 +284,7 @@ class EstimateViewModel(
                         answers = List(estimate.questions.size) { "" },
                         answered = request.answers.orEmpty(),
                         correction = "",
-                        title = estimate.title,
-                        amount = AmountInput.of(estimate.quantity, estimate.unit, estimate.calories),
+                        items = estimate.items.mapIndexed { i, item -> ItemEdit.of(i, item) },
                     )
                 }
             } catch (e: ApiException) {
@@ -260,19 +300,20 @@ class EstimateViewModel(
         job?.cancel()
     }
 
-    /** Saves the dish with the (possibly corrected) title, amount and calories and the AI's rating; then [EstimateUi.saved]. */
+    /**
+     * Saves the dishes, each with its (possibly corrected) title, amount and calories and the AI's rating, all together;
+     * then [EstimateUi.saved].
+     */
     fun accept() {
         val s = _ui.value
-        val estimate = s.estimate ?: return
-        val calories = s.amount.kcal ?: return
-        val quantity = s.amount.amount ?: return
-        val unit = s.amount.unitOrNull
         if (!s.canAccept) return
-        val title = s.title.trim()
+        val meals = s.items.map {
+            MealInput(date, it.title.trim(), it.amount.kcal ?: return, it.proposed.healthScore, it.proposed.healthReason, it.amount.amount ?: return, it.amount.unitOrNull)
+        }
         write(
             { busy -> _ui.update { it.copy(saving = busy) } },
-            { api.addMeal(MealInput(date, title, calories, estimate.healthScore, estimate.healthReason, quantity, unit)) },
-            { _ui.update { it.copy(saved = Format.label(quantity, unit, title)) } },
+            { api.addMeals(meals) },
+            { _ui.update { it.copy(saved = savedMessage(meals)) } },
         )
     }
 
