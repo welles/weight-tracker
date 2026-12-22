@@ -175,12 +175,16 @@ public sealed class PromptTests
     }
 
     [Fact]
-    public void Incomplete_dishes_are_dropped_and_at_most_six_are_kept()
+    public void Incomplete_dishes_are_dropped_and_more_than_six_are_folded()
     {
         var e = Prompts.Parse(Json($$"""{{Dish("Käsebrot")}},{"title":"","calories":1,"health_score":3},{"title":"Ohne Kalorien","health_score":3},null,{{Dish("Kaffee")}}"""), false);
         Assert.Equal(["Käsebrot", "Kaffee"], e.Items.Select(i => i.Title));
         var many = Prompts.Parse(Json(string.Join(",", Enumerable.Range(1, 8).Select(i => Dish($"Gericht {i}")))), false);
         Assert.Equal(EstimateValidation.MaxItems, many.Items.Count);
+        // The calories stay complete: dishes 6 to 8 are folded into the last entry.
+        Assert.Equal(800, many.Items.Sum(i => i.Calories));
+        Assert.Equal(("Weiteres: Gericht 6, Gericht 7, Gericht 8", 300, 3), (many.Items[5].Title, many.Items[5].Calories, many.Items[5].HealthScore));
+        Assert.Equal("Gericht 5", many.Items[4].Title);
     }
 
     [Fact]
