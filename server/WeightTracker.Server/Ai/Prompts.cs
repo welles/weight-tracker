@@ -111,7 +111,11 @@ public static class Prompts
             }
             text.AppendLine("Titel, Menge und Kalorien darin habe ich vielleicht selbst korrigiert: übernimm sie, " +
                             "solange meine Antworten oder meine Korrektur nichts anderes ergeben.");
-            if (request.Removed?.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).ToList() is { Count: > 0 } removed)
+            // A removed dish that is back (asked for in a correction, or another dish of the same name) is not named: the
+            // prompt would call it present and removed at once.
+            var present = p.Items.Select(i => i.Title.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (request.Removed?.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).Where(t => !present.Contains(t))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList() is { Count: > 0 } removed)
                 text.AppendLine($"Diese Einträge habe ich entfernt, sie gehören nicht dazu: {string.Join(", ", removed)}. " +
                                 "Füge sie nicht wieder hinzu, außer meine Korrektur verlangt es.");
         }
