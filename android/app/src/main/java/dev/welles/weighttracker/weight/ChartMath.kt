@@ -21,14 +21,6 @@ fun weightAxis(values: List<Double>): Axis {
     return Axis(min, max, ticks)
 }
 
-/** The calories axis from 0: steps of 500, 1000 or 2000 kcal, a little room above the highest bar or the goal. */
-fun caloriesAxis(highest: Double, goal: Int): Axis {
-    val top = max(goal.toDouble(), highest)
-    val step = if (top <= 2000) 500 else if (top <= 4000) 1000 else 2000
-    val max = ceil(top * 1.05 / step) * step
-    return Axis(0.0, max, generateSequence(0) { it + step }.takeWhile { it <= max }.toList())
-}
-
 /** The target only widens the axis when it is near the data; a far-away one would flatten the line. */
 fun weightValues(points: List<WeightPoint>, target: Int?): List<Double> {
     val values = points.map { it.kg.toDouble() }

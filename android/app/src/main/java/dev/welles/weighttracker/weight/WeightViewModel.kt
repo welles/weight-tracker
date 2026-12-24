@@ -2,7 +2,6 @@ package dev.welles.weighttracker.weight
 
 import androidx.lifecycle.viewModelScope
 import dev.welles.weighttracker.data.ApiException
-import dev.welles.weighttracker.data.Week
 import dev.welles.weighttracker.data.WeightPoint
 import dev.welles.weighttracker.data.WeightStats
 import dev.welles.weighttracker.data.WeightTrackerApi
@@ -12,27 +11,21 @@ import dev.welles.weighttracker.ui.Load
 import dev.welles.weighttracker.ui.needsConfirmation
 import dev.welles.weighttracker.ui.parseWhole
 import dev.welles.weighttracker.ui.plausibilityReference
-import dev.welles.weighttracker.ui.weekCount
 import java.time.LocalDate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** The figures of a range: statistics, the weeks of "Kalorien vs. Gewicht" and the calorie goal for their chart. */
-data class WeightData(val stats: WeightStats, val weeks: List<Week>, val goal: Int)
-
 /** A weight far from the last one, waiting for "Trotzdem speichern". */
 data class Implausible(val kg: Int, val reference: Int)
 
 data class WeightUi(
     val days: Int = 30,
-    val data: Load<WeightData> = Load.Loading,
+    val data: Load<WeightStats> = Load.Loading,
     val entryDate: LocalDate = LocalDate.now(),
     /** The user chose the entry's day; otherwise it follows today, also past midnight. */
     val datePicked: Boolean = false,
@@ -69,13 +62,8 @@ class WeightViewModel(private val api: WeightTrackerApi) : BaseViewModel() {
         if (!silent || _ui.value.data !is Load.Loaded) _ui.update { it.copy(data = Load.Loading) }
         job = viewModelScope.launch {
             try {
-                val data = coroutineScope {
-                    val stats = async { api.weightStats(days, today) }
-                    val weeks = async { api.weeks(weekCount(days), today) }
-                    val settings = async { api.settings() }
-                    WeightData(stats.await(), weeks.await(), settings.await().dailyCalorieGoal)
-                }
-                _ui.update { it.copy(data = Load.Loaded(data)) }
+                val stats = api.weightStats(days, today)
+                _ui.update { it.copy(data = Load.Loaded(stats)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -153,7 +141,7 @@ class WeightViewModel(private val api: WeightTrackerApi) : BaseViewModel() {
         // The screen stayed open past midnight: show the new day first instead of saving to a day not on screen.
         if (followToday()) return
         if (!force) {
-            val latest = (s.data as? Load.Loaded)?.value?.stats?.latest
+            val latest = (s.data as? Load.Loaded)?.value?.latest
             val reference = plausibilityReference(latest, s.entryDate, s.existingKg)
             if (needsConfirmation(kg, reference)) {
                 _ui.update { it.copy(implausible = Implausible(kg, reference!!)) }

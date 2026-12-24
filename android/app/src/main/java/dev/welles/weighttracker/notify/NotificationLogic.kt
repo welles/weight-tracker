@@ -1,6 +1,8 @@
 package dev.welles.weighttracker.notify
 
+import dev.welles.weighttracker.ui.CalorieLevel
 import dev.welles.weighttracker.ui.Format
+import dev.welles.weighttracker.ui.calorieLevel
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -86,23 +88,11 @@ fun parseWeightInput(text: CharSequence?): WeightInput {
     return WeightInput.Valid(kg)
 }
 
-/** How far the calories gauge stands: [fraction] of the goal (0..1, held at the end beyond it) and whether it is [over]. */
-data class GaugeLevel(val fraction: Float, val over: Boolean) {
-    /** Green with room to spare, amber from [NEAR_GOAL] of the goal on, red beyond it. */
-    val zone: GaugeZone get() = when {
-        over -> GaugeZone.Over
-        fraction >= NEAR_GOAL -> GaugeZone.Near
-        else -> GaugeZone.Fine
-    }
-}
+/** How far the calories gauge stands: [fraction] of the goal (0..1, held at the end beyond it), in the color of [level]. */
+data class GaugeLevel(val fraction: Float, val level: CalorieLevel)
 
-enum class GaugeZone { Fine, Near, Over }
-
-/** The share of the goal from which the gauge turns amber. */
-const val NEAR_GOAL = 0.8f
-
-/** The gauge of [total] against [goal]; without a goal anything eaten counts as over it. */
+/** The gauge of [total] against [goal]; without a goal it is full with anything eaten. */
 fun gaugeLevel(total: Int, goal: Int): GaugeLevel {
-    if (goal <= 0) return GaugeLevel(if (total > 0) 1f else 0f, over = total > 0)
-    return GaugeLevel((total.toFloat() / goal).coerceIn(0f, 1f), over = total > goal)
+    val fraction = if (goal <= 0) (if (total > 0) 1f else 0f) else (total.toFloat() / goal).coerceIn(0f, 1f)
+    return GaugeLevel(fraction, calorieLevel(total, goal))
 }

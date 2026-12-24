@@ -18,13 +18,6 @@ class ChartMathTest {
     }
 
     @Test
-    fun caloriesAxisStartsAtZeroAndCoversTheGoal() {
-        assertEquals(listOf(0, 500, 1000, 1500, 2000, 2500), caloriesAxis(1200.0, 2000).ticks)
-        assertEquals(4000.0, caloriesAxis(3500.0, 2000).max, 0.0)
-        assertEquals(6000.0, caloriesAxis(5000.0, 2000).max, 0.0)
-    }
-
-    @Test
     fun aNearTargetWidensTheAxisAFarOneDoesNot() {
         val points = listOf(point(0, 80), point(1, 82))
         assertEquals(3, weightValues(points, 78).size)

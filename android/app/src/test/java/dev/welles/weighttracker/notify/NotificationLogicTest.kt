@@ -1,5 +1,6 @@
 package dev.welles.weighttracker.notify
 
+import dev.welles.weighttracker.ui.CalorieLevel
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -88,23 +89,13 @@ class NotificationLogicTest {
 
     @Test
     fun gaugeStandsAtTheShareOfTheGoalAndStopsAtItsEnd() {
-        assertEquals(GaugeLevel(0f, over = false), gaugeLevel(0, 2000))
-        assertEquals(GaugeLevel(0.5f, over = false), gaugeLevel(1000, 2000))
-        assertEquals(GaugeLevel(1f, over = false), gaugeLevel(2000, 2000))
-        assertEquals(GaugeLevel(1f, over = true), gaugeLevel(2001, 2000))
-        assertEquals(GaugeLevel(1f, over = true), gaugeLevel(9000, 2000))
-        assertEquals(GaugeLevel(0f, over = false), gaugeLevel(0, 0))
-        assertEquals(GaugeLevel(1f, over = true), gaugeLevel(300, 0))
-    }
-
-    @Test
-    fun gaugeTurnsAmberNearTheGoalAndRedBeyondIt() {
-        assertEquals(GaugeZone.Fine, gaugeLevel(0, 2000).zone)
-        assertEquals(GaugeZone.Fine, gaugeLevel(1599, 2000).zone)
-        assertEquals(GaugeZone.Near, gaugeLevel(1600, 2000).zone)
-        assertEquals(GaugeZone.Near, gaugeLevel(2000, 2000).zone)
-        assertEquals(GaugeZone.Over, gaugeLevel(2001, 2000).zone)
-        assertEquals(GaugeZone.Over, gaugeLevel(300, 0).zone)
+        assertEquals(GaugeLevel(0f, CalorieLevel.Green), gaugeLevel(0, 2000))
+        assertEquals(GaugeLevel(0.5f, CalorieLevel.Green), gaugeLevel(1000, 2000))
+        assertEquals(GaugeLevel(1f, CalorieLevel.Green), gaugeLevel(2000, 2000))
+        assertEquals(GaugeLevel(1f, CalorieLevel.Yellow), gaugeLevel(2500, 2000))
+        assertEquals(GaugeLevel(1f, CalorieLevel.Red), gaugeLevel(2501, 2000))
+        assertEquals(0f, gaugeLevel(0, 0).fraction)
+        assertEquals(1f, gaugeLevel(300, 0).fraction)
     }
 
     @Test

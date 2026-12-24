@@ -27,17 +27,18 @@
 
 @if (_day is { } day)
 {
+    var level = CalorieLevels.Of(day.TotalCalories, day.Goal);
     <MudPaper Class="wt-card" Elevation="0">
         <div class="wt-summary">
             <div>
-                <span class="wt-summary-kcal @(day.Exceeded ? "wt-bad" : "")">@Format.Number(day.TotalCalories)</span>
+                <span class="wt-summary-kcal @(day.Meals.Count > 0 ? LevelClass(level) : "")">@Format.Number(day.TotalCalories)</span>
                 <span class="wt-summary-goal">/ @Format.Number(day.Goal) kcal</span>
             </div>
             <HealthSmiley Score="day.AverageScore" Size="Size.Large" />
         </div>
         <MudProgressLinear Value="@Math.Min(100, day.Goal == 0 ? 100 : 100.0 * day.TotalCalories / day.Goal)" Rounded="true" Size="Size.Medium"
-                           Color="@(day.Exceeded ? Color.Error : Color.Primary)" Class="my-2" />
-        <MudText Typo="Typo.body2" Class="@(day.Exceeded ? "wt-bad" : "")" Color="@(day.Exceeded ? Color.Inherit : Color.Secondary)">
+                           Color="@(level switch { CalorieLevel.Red => Color.Error, CalorieLevel.Yellow => Color.Warning, _ => Color.Success })" Class="my-2" />
+        <MudText Typo="Typo.body2" Class="@(day.Exceeded ? LevelClass(level) : "")" Color="@(day.Exceeded ? Color.Inherit : Color.Secondary)">
             @(day.Exceeded ? $"{Format.Number(day.TotalCalories - day.Goal)} kcal über dem Ziel" : $"noch {Format.Number(day.Goal - day.TotalCalories)} kcal")
         </MudText>
 
@@ -103,6 +104,13 @@
 }
 
 @code {
+    private static string LevelClass(CalorieLevel level) => level switch
+    {
+        CalorieLevel.Red => "wt-bad",
+        CalorieLevel.Yellow => "wt-warn",
+        _ => "wt-good",
+    };
+
     /// <summary>yyyy-MM-dd; today without.</summary>
     [Parameter] public string? DateText { get; set; }
 

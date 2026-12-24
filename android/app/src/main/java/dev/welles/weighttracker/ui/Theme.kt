@@ -79,3 +79,27 @@ val good: Color
 /** Over the goal, away from the target. */
 val bad: Color
     @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
+
+/** Above the goal, but not by much. */
+val warn: Color
+    @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) Color(0xFFFFCA4D) else Color(0xFFB26A00)
+
+/** A calorie level as text. */
+val CalorieLevel.color: Color
+    @Composable @ReadOnlyComposable get() = when (this) {
+        CalorieLevel.Green -> good
+        CalorieLevel.Yellow -> warn
+        CalorieLevel.Red -> bad
+    }
+
+/** A calorie level as a bar: yellow can be brighter there than as text. */
+val CalorieLevel.barColor: Color
+    @Composable @ReadOnlyComposable get() = if (this == CalorieLevel.Yellow) Color(0xFFF9A825) else color
+
+/** A calorie level as the tint of a calendar day, laid over its surface (the web app's .wt-cal-green …). */
+val CalorieLevel.tint: Color
+    get() = when (this) {
+        CalorieLevel.Green -> Color(0xFF43A047).copy(alpha = 0.38f)
+        CalorieLevel.Yellow -> Color(0xFFFDD835).copy(alpha = 0.5f)
+        CalorieLevel.Red -> Color(0xFFE53935).copy(alpha = 0.42f)
+    }

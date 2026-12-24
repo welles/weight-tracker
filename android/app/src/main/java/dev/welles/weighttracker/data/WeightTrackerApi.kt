@@ -109,9 +109,6 @@ class WeightTrackerApi(
 
     suspend fun calendar(year: Int, month: Int): CalendarMonth = get("calendar/$year/$month")
 
-    /** The last [count] calendar weeks up to the one of [to], oldest first. */
-    suspend fun weeks(count: Int, to: LocalDate): List<Week> = get("weeks", "count" to count, "to" to to)
-
     /** The AI's proposal; nothing is saved. Cancelling the coroutine cancels the request. */
     suspend fun estimate(request: EstimateRequest): Estimate =
         decode(send(request(url("estimate")).post(body(request)).build(), slowClient), null)

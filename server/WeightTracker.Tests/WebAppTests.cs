@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
 using WeightTracker.Server.Security;
+using WeightTracker.Server.Services;
 
 namespace WeightTracker.Tests;
 
@@ -22,13 +24,29 @@ public sealed class WebAppTests : IAsyncLifetime
     [InlineData("/", "Heute")]
     [InlineData("/day/2026-03-01", "Sonntag, 1. März 2026")]
     [InlineData("/calendar/2026/3", "März 2026")]
-    [InlineData("/weight", "Kalorien vs. Gewicht")]
+    [InlineData("/weight", "Linie: Mittel der letzten 7 Tage")]
     [InlineData("/settings", "Tageskalorienziel")]
     public async Task Page_renders(string path, string text)
     {
         var response = await _http.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(text, WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
+    public async Task The_calendar_shows_each_days_color_instead_of_its_calories()
+    {
+        var first = new DateOnly(2026, 3, 1);
+        int[] totals = [1500, 1501, 2000, 2001]; // the goal is 1500
+        for (var i = 0; i < totals.Length; i++)
+            (await _http.PostAsJsonAsync("/api/v1/meals", new MealInput(first.AddDays(i), "Suppe", totals[i]))).EnsureSuccessStatusCode();
+
+        var html = WebUtility.HtmlDecode(await _http.GetStringAsync("/calendar/2026/3"));
+
+        var colors = System.Text.RegularExpressions.Regex.Matches(html, "wt-cal-(green|yellow|red)").Select(m => m.Groups[1].Value);
+        Assert.Equal(["green", "yellow", "yellow", "red"], colors);
+        Assert.DoesNotContain("1.501", html);
+        Assert.DoesNotContain("2.001", html);
     }
 
     [Theory]

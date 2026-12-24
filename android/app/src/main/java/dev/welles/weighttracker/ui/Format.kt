@@ -129,8 +129,5 @@ fun needsConfirmation(kg: Int, reference: Int?): Boolean = reference != null && 
 /** The Monday of [d]'s week. */
 fun mondayOf(d: LocalDate): LocalDate = d.minusDays((d.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
 
-/** Calendar weeks of the "Kalorien vs. Gewicht" chart for a weight range: "all" shows the last year. */
-fun weekCount(days: Int): Int = if (days in 1..<365) (days + 6) / 7 else 52
-
 /** A whole number typed into a field: digits only, else null. */
 fun parseWhole(text: String): Int? = text.trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) && it.length <= 6 }?.toInt()

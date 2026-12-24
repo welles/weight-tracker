@@ -90,7 +90,8 @@ public static class ApiEndpoints
             await meals.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound());
         api.MapGet("/calendar/{year:int}/{month:int}", (int year, int month, MealService meals, CancellationToken ct) =>
             meals.MonthAsync(year, month, ct));
-        // Calories vs. weight: the last `count` calendar weeks up to the one of `to` (the client's today).
+        // The last `count` calendar weeks up to the one of `to` (the client's today). No longer shown anywhere: kept for
+        // installed apps from before that, whose weight screen fails without it.
         api.MapGet("/weeks", (int count, ApiDate? to, MealService meals, CancellationToken ct) => meals.WeeksAsync(count, to?.Value, ct));
 
         return api;

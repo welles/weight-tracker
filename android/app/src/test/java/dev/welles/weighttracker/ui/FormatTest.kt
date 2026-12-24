@@ -111,10 +111,11 @@ class FormatTest {
     }
 
     @Test
-    fun choosesTheWeeksOfARange() {
-        assertEquals(5, weekCount(30))
-        assertEquals(13, weekCount(90))
-        assertEquals(52, weekCount(365))
-        assertEquals(52, weekCount(0))
+    fun colorsTheDayByTheGoal() {
+        assertEquals(CalorieLevel.Green, calorieLevel(0, 1500))
+        assertEquals(CalorieLevel.Green, calorieLevel(1500, 1500))
+        assertEquals(CalorieLevel.Yellow, calorieLevel(1501, 1500))
+        assertEquals(CalorieLevel.Yellow, calorieLevel(2000, 1500))
+        assertEquals(CalorieLevel.Red, calorieLevel(2001, 1500))
     }
 }
