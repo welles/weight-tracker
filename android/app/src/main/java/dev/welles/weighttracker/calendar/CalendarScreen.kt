@@ -176,9 +176,11 @@ private fun DayCell(date: LocalDate, day: CalendarDay?, goal: Int, today: LocalD
     Box(
         modifier
             .heightIn(min = 72.dp)
+            // Before the background, so that a day entered ahead is dimmed with its color.
+            .then(if (future) Modifier.alpha(0.4f) else Modifier)
             .background(level?.tint?.compositeOver(colors.surfaceContainerLow) ?: colors.surfaceContainerLow, shape)
             .then(if (date == today) Modifier.border(2.dp, colors.primary, shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
-            .then(if (future) Modifier.alpha(0.4f) else Modifier.clickable(onClick = onClick))
+            .then(if (future) Modifier else Modifier.clickable(onClick = onClick))
             .then(if (level != null) Modifier.semantics { stateDescription = level.inWords } else Modifier)
             .padding(3.dp),
     ) {
