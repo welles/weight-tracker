@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -166,13 +167,13 @@ private val smileys = listOf(
     Icons.Filled.SentimentVerySatisfied,
 )
 
-/** The health score as a smiley: 1 sad and red … 5 happy and green; a day's mean rounded. Nothing without a score. */
+/** The health score as a smiley: 1 sad and red … 5 happy and green; a day's mean rounded. Nothing without a score. [tint] replaces the score's color. */
 @Composable
-fun Smiley(score: Double?, modifier: Modifier = Modifier, size: Dp = 24.dp) {
+fun Smiley(score: Double?, modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color? = null) {
     if (score == null) return
     val level = smileyLevel(score)
     val label = "Gesundheit ${if (score % 1.0 == 0.0) score.toInt().toString() else Format.decimal(score)} von 5"
-    Icon(smileys[level - 1], null, modifier.size(size).semantics { contentDescription = label }, tint = ScoreColors[level - 1])
+    Icon(smileys[level - 1], null, modifier.size(size).semantics { contentDescription = label }, tint = tint ?: ScoreColors[level - 1])
 }
 
 /** A field for a whole number (kcal, kg): digits only. */

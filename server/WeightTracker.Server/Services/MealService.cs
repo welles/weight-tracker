@@ -43,7 +43,7 @@ public sealed record CalendarDayDto(DateOnly Date, int TotalCalories, int MealCo
 
 public sealed record CalendarDto(int Year, int Month, int Goal, IReadOnlyList<CalendarDayDto> Days);
 
-/// <summary>A calendar week (Monday to Sunday) for "calories vs. weight".</summary>
+/// <summary>A calendar week (Monday to Sunday) with its mean calories and weight (only for older apps, see /weeks).</summary>
 /// <param name="AverageCalories">Mean calories per day over the days with at least one dish; null without one.</param>
 /// <param name="AverageWeight">Mean of the week's weights; null without one.</param>
 public sealed record WeekDto(DateOnly Start, double? AverageCalories, int DaysWithMeals, double? AverageWeight);

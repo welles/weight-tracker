@@ -43,11 +43,10 @@
             }
             else
             {
-                <a href="@DayHref(d)" class="@CellClass(d)" role="gridcell" aria-label="@Format.Long(d)">
+                <a href="@DayHref(d)" class="@CellClass(d, Level(day))" role="gridcell" aria-label="@CellLabel(d, Level(day))">
                 <span class="wt-cal-num">@d.Day</span>
                 @if (day is { MealCount: > 0 })
                 {
-                    <span class="wt-cal-kcal @(day.Exceeded ? "wt-bad" : "")">@Format.Number(day.TotalCalories)</span>
                     <HealthSmiley Score="day.AverageScore" Size="Size.Small" />
                 }
                 @if (day?.WeightKg is { } kg)
@@ -59,7 +58,8 @@
         }
     </div>
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
-        Kalorien je Tag (rot: über dem Ziel von @Format.Number(cal.Goal) kcal), mittlere Bewertung und Gewicht
+        Grün: bis @Format.Number(cal.Goal) kcal (Ziel) · Gelb: bis @Format.Number(cal.Goal + CalorieLevels.Tolerance) kcal · Rot: darüber.
+        Dazu mittlere Bewertung und Gewicht.
     </MudText>
 }
 
@@ -79,8 +79,21 @@
 
     private string DayHref(DateOnly d) => d == Clock.Today ? "/" : $"/day/{d:yyyy-MM-dd}";
 
-    private string CellClass(DateOnly d) =>
-        "wt-cal-day" + (d == Clock.Today ? " wt-cal-today" : "") + (d > Clock.Today ? " wt-cal-ahead" : "");
+    /// <summary>The day's color; none without a dish.</summary>
+    private CalorieLevel? Level(CalendarDayDto? day) =>
+        day is { MealCount: > 0 } && _calendar is { } cal ? CalorieLevels.Of(day.TotalCalories, cal.Goal) : null;
+
+    /// <summary>The color in words, for screen readers.</summary>
+    private static string CellLabel(DateOnly d, CalorieLevel? level) => Format.Long(d) + level switch
+    {
+        CalorieLevel.Green => ", Kalorien grün",
+        CalorieLevel.Yellow => ", Kalorien gelb",
+        CalorieLevel.Red => ", Kalorien rot",
+        _ => "",
+    };
+
+    private string CellClass(DateOnly d, CalorieLevel? level) =>
+        "wt-cal-day" + (level is { } l ? $" wt-cal-{l.ToString().ToLowerInvariant()}" : "") + (d == Clock.Today ? " wt-cal-today" : "") + (d > Clock.Today ? " wt-cal-ahead" : "");
 
     protected override void OnInitialized() => Changes.Changed += OnChanged;
 

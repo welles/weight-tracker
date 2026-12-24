@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Icon
+import dev.welles.weighttracker.ui.CalorieLevel
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -24,18 +25,18 @@ object CaloriesGauge {
     private const val NEEDLE = 15f
     private const val HUB = 5f
 
-    /** The colour of [level]'s zone: the launcher icon's green, a dark amber, red; each with white readable on it. */
-    fun color(level: GaugeLevel): Int = when (level.zone) {
-        GaugeZone.Fine -> Color.parseColor("#2E7D5B") // ic_launcher_background
-        GaugeZone.Near -> Color.parseColor("#B26A00")
-        GaugeZone.Over -> Color.parseColor("#C0392B")
+    /** The colour of [level]: the launcher icon's green, a dark amber, red; each with white readable on it. */
+    fun color(level: GaugeLevel): Int = when (level.level) {
+        CalorieLevel.Green -> Color.parseColor("#2E7D5B") // ic_launcher_background
+        CalorieLevel.Yellow -> Color.parseColor("#B26A00")
+        CalorieLevel.Red -> Color.parseColor("#C0392B")
     }
 
     /** White on transparent with a faint track: the system draws the small icon in one colour by its alpha. */
     fun smallIcon(context: Context, level: GaugeLevel): Icon =
         Icon.createWithBitmap(draw(px(context, 24f), level, background = null))
 
-    /** In colour, on the colour of the zone ([color]). */
+    /** In colour, on the colour of the level ([color]). */
     fun largeIcon(context: Context, level: GaugeLevel): Icon =
         Icon.createWithBitmap(draw(px(context, 64f), level, background = color(level)))
 

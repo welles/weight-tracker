@@ -27,6 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -39,13 +42,16 @@ import dev.welles.weighttracker.data.CalendarDay
 import dev.welles.weighttracker.data.CalendarMonth
 import dev.welles.weighttracker.data.WeightTrackerApi
 import dev.welles.weighttracker.ui.BaseViewModel
+import dev.welles.weighttracker.ui.CALORIE_TOLERANCE
+import dev.welles.weighttracker.ui.CalorieLevel
 import dev.welles.weighttracker.ui.Format
 import dev.welles.weighttracker.ui.Load
 import dev.welles.weighttracker.ui.LoadContent
 import dev.welles.weighttracker.ui.Messages
 import dev.welles.weighttracker.ui.Smiley
 import dev.welles.weighttracker.ui.TodayButton
-import dev.welles.weighttracker.ui.bad
+import dev.welles.weighttracker.ui.calorieLevel
+import dev.welles.weighttracker.ui.tint
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.coroutines.cancellation.CancellationException
@@ -93,7 +99,7 @@ class CalendarViewModel(private val api: WeightTrackerApi) : BaseViewModel() {
     }
 }
 
-/** Month grid Monday to Sunday: per day calories (red over the goal), mean rating and weight; a tap opens the day. */
+/** Month grid Monday to Sunday: per day the color of its calories, mean rating and weight; a tap opens the day. */
 @Composable
 fun CalendarScreen(vm: CalendarViewModel, onOpenDay: (LocalDate) -> Unit) {
     val month by vm.month.collectAsStateWithLifecycle()
@@ -117,9 +123,10 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenDay: (LocalDate) -> Unit) {
         LoadContent(load, onRetry = { vm.load() }) { calendar ->
             // While another month loads silently, the last one's data must not appear under the new title.
             if (calendar.year == month.year && calendar.month == month.monthValue) {
-                MonthGrid(month, calendar.days.associateBy { it.date }, onOpenDay)
+                MonthGrid(month, calendar.days.associateBy { it.date }, calendar.goal, onOpenDay)
                 Text(
-                    "Kalorien je Tag (rot: über dem Ziel von ${Format.number(calendar.goal)} kcal), mittlere Bewertung und Gewicht",
+                    "Grün: bis ${Format.number(calendar.goal)} kcal (Ziel) · Gelb: bis ${Format.number(calendar.goal + CALORIE_TOLERANCE)} kcal · " +
+                        "Rot: darüber. Dazu mittlere Bewertung und Gewicht.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -129,7 +136,7 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenDay: (LocalDate) -> Unit) {
 }
 
 @Composable
-private fun MonthGrid(month: YearMonth, days: Map<LocalDate, CalendarDay>, onOpenDay: (LocalDate) -> Unit) {
+private fun MonthGrid(month: YearMonth, days: Map<LocalDate, CalendarDay>, goal: Int, onOpenDay: (LocalDate) -> Unit) {
     val today = LocalDate.now()
     val first = month.atDay(1)
     val offset = first.dayOfWeek.value - 1
@@ -151,7 +158,7 @@ private fun MonthGrid(month: YearMonth, days: Map<LocalDate, CalendarDay>, onOpe
                         Spacer(Modifier.weight(1f))
                     } else {
                         val date = first.plusDays(index.toLong())
-                        DayCell(date, days[date], today, Modifier.weight(1f)) { onOpenDay(date) }
+                        DayCell(date, days[date], goal, today, Modifier.weight(1f)) { onOpenDay(date) }
                     }
                 }
             }
@@ -160,16 +167,19 @@ private fun MonthGrid(month: YearMonth, days: Map<LocalDate, CalendarDay>, onOpe
 }
 
 @Composable
-private fun DayCell(date: LocalDate, day: CalendarDay?, today: LocalDate, modifier: Modifier, onClick: () -> Unit) {
+private fun DayCell(date: LocalDate, day: CalendarDay?, goal: Int, today: LocalDate, modifier: Modifier, onClick: () -> Unit) {
     val future = date.isAfter(today)
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(8.dp)
+    // No color without a dish.
+    val level = day?.takeIf { it.mealCount > 0 }?.let { calorieLevel(it.totalCalories, goal) }
     Box(
         modifier
             .heightIn(min = 72.dp)
-            .background(colors.surfaceContainerLow, shape)
+            .background(level?.tint?.compositeOver(colors.surfaceContainerLow) ?: colors.surfaceContainerLow, shape)
             .then(if (date == today) Modifier.border(2.dp, colors.primary, shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
             .then(if (future) Modifier.alpha(0.4f) else Modifier.clickable(onClick = onClick))
+            .then(if (level != null) Modifier.semantics { stateDescription = level.inWords } else Modifier)
             .padding(3.dp),
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -179,15 +189,18 @@ private fun DayCell(date: LocalDate, day: CalendarDay?, today: LocalDate, modifi
                 fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal,
             )
             if (day != null && day.mealCount > 0) {
-                Text(
-                    Format.number(day.totalCalories),
-                    fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1,
-                    color = if (day.exceeded) bad else colors.onSurface,
-                    fontWeight = FontWeight.Medium,
-                )
-                Smiley(day.averageScore, size = 16.dp)
+                // Not in the score's color: the only color of a day is that of its calories.
+                Smiley(day.averageScore, size = 16.dp, tint = colors.onSurface.copy(alpha = 0.75f))
             }
-            day?.weightKg?.let { Text("$it kg", fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, color = colors.onSurfaceVariant) }
+            day?.weightKg?.let { Text("$it kg", fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, color = colors.onSurface) }
         }
     }
 }
+
+/** The color in words, for screen readers. */
+private val CalorieLevel.inWords: String
+    get() = when (this) {
+        CalorieLevel.Green -> "Kalorien grün"
+        CalorieLevel.Yellow -> "Kalorien gelb"
+        CalorieLevel.Red -> "Kalorien rot"
+    }

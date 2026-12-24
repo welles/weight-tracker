@@ -60,7 +60,9 @@ import dev.welles.weighttracker.ui.SectionCard
 import dev.welles.weighttracker.ui.Smiley
 import dev.welles.weighttracker.ui.TodayButton
 import dev.welles.weighttracker.ui.WholeNumberField
-import dev.welles.weighttracker.ui.bad
+import dev.welles.weighttracker.ui.barColor
+import dev.welles.weighttracker.ui.calorieLevel
+import dev.welles.weighttracker.ui.color
 import dev.welles.weighttracker.ui.parseWhole
 import dev.welles.weighttracker.update.UpdateBanner
 import dev.welles.weighttracker.update.Updater
@@ -145,13 +147,14 @@ fun DayScreen(vm: DayViewModel, updater: Updater, onEstimate: (LocalDate) -> Uni
 
 @Composable
 private fun Summary(day: Day, vm: DayViewModel) {
+    val level = calorieLevel(day.totalCalories, day.goal)
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 Format.number(day.totalCalories),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (day.exceeded) bad else MaterialTheme.colorScheme.onSurface,
+                color = if (day.meals.isNotEmpty()) level.color else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 " / ${Format.number(day.goal)} kcal",
@@ -165,7 +168,7 @@ private fun Summary(day: Day, vm: DayViewModel) {
         LinearProgressIndicator(
             progress = { if (day.goal <= 0) 1f else (day.totalCalories.toFloat() / day.goal).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
-            color = if (day.exceeded) bad else MaterialTheme.colorScheme.primary,
+            color = level.barColor,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             drawStopIndicator = {},
         )
@@ -173,7 +176,7 @@ private fun Summary(day: Day, vm: DayViewModel) {
         Text(
             Format.remaining(day.totalCalories, day.goal),
             style = MaterialTheme.typography.bodyMedium,
-            color = if (day.exceeded) bad else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (day.exceeded) level.color else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.size(8.dp))
         DayWeight(day, vm)

@@ -98,17 +98,11 @@ fun WeightScreen(vm: WeightViewModel, onOpenSettings: () -> Unit) {
                 FilterChip(selected = ui.days == days, onClick = { vm.setRange(days) }, label = { Text(label) })
             }
         }
-        LoadContent(ui.data, onRetry = { vm.load() }) { data ->
-            val s = data.stats
+        LoadContent(ui.data, onRetry = { vm.load() }) { s ->
             Kpis(s, onOpenSettings)
             SectionCard {
                 WeightChart(s.points, s.targetKg, if (ui.days > 0) s.from else null, if (ui.days > 0) s.to else null)
                 Caption("Linie: Mittel der letzten 7 Tage · Punkte: einzelne Tage")
-            }
-            SectionCard {
-                Text("Kalorien vs. Gewicht", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
-                WeeksChart(data.weeks, data.goal)
-                Caption("Je Woche: Balken Ø Kalorien pro Tag mit Einträgen (gestrichelt: Ziel), Linie Ø Gewicht")
             }
             if (s.points.isNotEmpty()) {
                 var all by rememberSaveable { mutableStateOf(false) }

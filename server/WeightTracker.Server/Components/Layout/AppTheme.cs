@@ -19,6 +19,7 @@ public static class AppTheme
             TextSecondary = "#5f6663",
             Error = "#c62828",
             Success = "#2e7d32",
+            Warning = "#f9a825",
         },
         PaletteDark = new PaletteDark
         {
@@ -32,6 +33,7 @@ public static class AppTheme
             TextSecondary = "#a3aaa6",
             Error = "#ef6c6c",
             Success = "#81c784",
+            Warning = "#ffca4d",
         },
         LayoutProperties = new LayoutProperties { DefaultBorderRadius = "12px" },
         Typography = new Typography

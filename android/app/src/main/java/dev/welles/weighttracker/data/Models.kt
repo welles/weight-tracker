@@ -129,10 +129,6 @@ data class CalendarDay(
 @Serializable
 data class CalendarMonth(val year: Int, val month: Int, val goal: Int, val days: List<CalendarDay> = emptyList())
 
-/** A calendar week (Monday to Sunday) for "Kalorien vs. Gewicht". */
-@Serializable
-data class Week(val start: LocalDate, val averageCalories: Double? = null, val daysWithMeals: Int = 0, val averageWeight: Double? = null)
-
 /** A photo for the estimate, base64 encoded (JPEG). */
 @Serializable
 data class EstimateImage(val data: String)

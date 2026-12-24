@@ -1,7 +1,6 @@
 @page "/weight"
 @implements IDisposable
 @inject WeightService Weights
-@inject MealService Meals
 @inject SettingsService Settings
 @inject ChangeNotifier Changes
 @inject Clock Clock
@@ -88,17 +87,6 @@
         <MudText Typo="Typo.caption" Color="Color.Secondary">Linie: Mittel der letzten 7 Tage · Punkte: einzelne Tage</MudText>
     </MudPaper>
 
-    @if (_weeks is { } weeks)
-    {
-        <MudPaper Class="wt-card" Elevation="0">
-            <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mb-2">Kalorien vs. Gewicht</MudText>
-            <WeeksChart Weeks="weeks" Goal="_goal" />
-            <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Je Woche: Balken Ø Kalorien pro Tag mit Einträgen (gestrichelt: Ziel), Linie Ø Gewicht@(_days is 0 or >= 365 ? " · letzte 52 Wochen" : "")
-            </MudText>
-        </MudPaper>
-    }
-
     @if (s.Points.Count > 0)
     {
         <MudPaper Class="wt-card wt-list" Elevation="0">
@@ -125,8 +113,6 @@
 
     private int _days = 30;
     private WeightStatsDto? _stats;
-    private IReadOnlyList<WeekDto>? _weeks;
-    private int _goal;
     private DateOnly _entryDate;
     private int? _entryKg;
     private WeightDto? _existing;
@@ -151,13 +137,8 @@
     private async Task LoadStatsAsync()
     {
         var settings = await Settings.GetAsync();
-        _goal = settings.DailyCalorieGoal;
         _stats = await Weights.StatsAsync(_days, Clock.Today, settings.TargetWeightKg);
-        _weeks = await Meals.WeeksAsync(WeekCount, Clock.Today);
     }
-
-    /// <summary>The weeks of the chosen range; "all" shows the last year.</summary>
-    private int WeekCount => _days is > 0 and < 365 ? (_days + 6) / 7 : 52;
 
     private async Task LoadEntryAsync()
     {
