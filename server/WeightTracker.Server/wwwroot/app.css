@@ -122,7 +122,8 @@ html, body { margin: 0; }
 .wt-cal-num { font-size: 0.8rem; font-weight: 600; align-self: flex-start; padding-left: 4px; }
 .wt-cal-kg { font-size: 0.7rem; }
 /* In the text color: the only color of a day is that of its calories. */
-.wt-cal-day .wt-smiley { color: inherit; opacity: 0.75; }
+.wt-cal-day .wt-smiley { color: inherit; }
+.wt-cal-day .wt-smiley .mud-icon-root { font-size: 1.75rem; }
 @media (max-width: 480px) {
     .wt-cal-day { min-height: 72px; padding: 4px 1px; }
 }

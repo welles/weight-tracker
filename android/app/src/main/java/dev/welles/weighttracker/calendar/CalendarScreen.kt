@@ -192,7 +192,7 @@ private fun DayCell(date: LocalDate, day: CalendarDay?, goal: Int, today: LocalD
             )
             if (day != null && day.mealCount > 0) {
                 // Not in the score's color: the only color of a day is that of its calories.
-                Smiley(day.averageScore, size = 16.dp, tint = colors.onSurface.copy(alpha = 0.75f))
+                Smiley(day.averageScore, size = 28.dp, tint = colors.onSurface)
             }
             day?.weightKg?.let { Text("$it kg", fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, color = colors.onSurface) }
         }
