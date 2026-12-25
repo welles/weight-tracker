@@ -1,20 +1,28 @@
 package dev.welles.weighttracker.weight
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,9 +42,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -78,8 +87,10 @@ fun WeightScreen(vm: WeightViewModel, onOpenSettings: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Gewicht", style = MaterialTheme.typography.titleLarge)
         SectionCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                EntryDate(ui.entryDate, vm::pickDate, Modifier.weight(1f))
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The field keeps half a label line free above its outline; the button starts level with the outline.
+                val labelSpace = with(LocalDensity.current) { (MaterialTheme.typography.bodySmall.lineHeight / 2).toDp() }
+                EntryDate(ui.entryDate, vm::pickDate, Modifier.weight(1f).fillMaxHeight().padding(top = labelSpace))
                 WholeNumberField(ui.entryKg, vm::setKg, "Gewicht", "kg", Modifier.weight(1f), onDone = { vm.save() })
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,12 +158,19 @@ fun WeightScreen(vm: WeightViewModel, onOpenSettings: () -> Unit) {
 private fun Caption(text: String) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
 
-/** The entry's day; a date picker up to today. */
+/** The entry's day, outlined like the field beside it; a date picker up to today. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EntryDate(date: LocalDate, onPick: (LocalDate) -> Unit, modifier: Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, modifier = modifier) {
+    OutlinedButton(
+        onClick = { open = true },
+        modifier = modifier,
+        shape = OutlinedTextFieldDefaults.shape,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
         Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
         Text(Format.day(date, LocalDate.now()), Modifier.padding(start = 8.dp), maxLines = 1)
     }
@@ -181,25 +199,31 @@ private fun EntryDate(date: LocalDate, onPick: (LocalDate) -> Unit, modifier: Mo
 @Composable
 private fun Kpis(s: WeightStats, onOpenSettings: () -> Unit) {
     val latestKg = s.latest?.kg
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kpi("Aktuell", latestKg?.let { "$it kg" } ?: "–", Modifier.weight(1f), sub = s.latest?.let { Format.day(it.date, LocalDate.now()) })
-            Kpi("7 Tage", s.changeWeek?.let(Format::delta) ?: "–", Modifier.weight(1f), color = trendColor(changeTrend(s.changeWeek, latestKg, s.targetKg)))
-            Kpi("30 Tage", s.changeMonth?.let(Format::delta) ?: "–", Modifier.weight(1f), color = trendColor(changeTrend(s.changeMonth, latestKg, s.targetKg)))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kpi(
-                "Ziel", s.targetKg?.let { "$it kg" } ?: "–", Modifier.weight(1f),
-                sub = s.toTarget?.let(Format::toTarget),
-                onClick = if (s.targetKg == null) onOpenSettings else null,
-                action = if (s.targetKg == null) "festlegen" else null,
-            )
-            val average = s.average
-            Kpi(
-                "Min · Ø · Max",
-                if (s.min != null && average != null) "${s.min} · ${Format.decimal(average)} · ${s.max}" else "–",
-                Modifier.weight(2f),
-            )
+    val gap = 8.dp
+    BoxWithConstraints {
+        // Three equal columns; the last figure takes two of them. The cards of a row are as high as its highest.
+        val column = (maxWidth - gap * 2) / 3
+        val cell = Modifier.width(column).fillMaxHeight()
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Kpi("Aktuell", latestKg?.let { "$it kg" } ?: "–", cell, sub = s.latest?.let { Format.day(it.date, LocalDate.now()) })
+                Kpi("7 Tage", s.changeWeek?.let(Format::delta) ?: "–", cell, color = trendColor(changeTrend(s.changeWeek, latestKg, s.targetKg)))
+                Kpi("30 Tage", s.changeMonth?.let(Format::delta) ?: "–", cell, color = trendColor(changeTrend(s.changeMonth, latestKg, s.targetKg)))
+            }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Kpi(
+                    "Ziel", s.targetKg?.let { "$it kg" } ?: "–", cell,
+                    sub = s.toTarget?.let(Format::toTarget),
+                    onClick = if (s.targetKg == null) onOpenSettings else null,
+                    action = if (s.targetKg == null) "festlegen" else null,
+                )
+                val average = s.average
+                Kpi(
+                    "Min · Ø · Max",
+                    if (s.min != null && average != null) "${s.min} · ${Format.decimal(average)} · ${s.max}" else "–",
+                    Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
         }
     }
 }
